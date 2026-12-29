@@ -5,13 +5,14 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../src/offline/worker.js', import.meta.url), 'utf8');
 const origin = 'https://kito.test';
-const glb = '/assets/kit-current.glb';
+const glb = '/assets/kits/curtiss-p40/kit-current.glb';
 const shell = { '/index.html': 'hash-a', '/assets/workbench.js': 'hash-b' };
 
 function worker() {
   const events = {};
   const removed = [];
   const assets = new Map();
+  const cacheModes = new Map();
   const caches = {
     keys: async () => ['other-app', 'kito-app-old', 'kito-app-current', 'kito-kits-v1'],
     delete: async (key) => removed.push(key),
@@ -28,7 +29,11 @@ function worker() {
     self: { location: { origin }, addEventListener: (name, handler) => events[name] = handler,
       clients: { claim: async () => {} } },
     version: 'current', shell, kits: { [glb]: { bytes: 430 } }, caches, URL, Response,
-    Request: class { constructor(url, { integrity }) { this.url = url; this.integrity = integrity; } },
+    Request: class { constructor(url, { integrity, cache }) {
+      this.url = url;
+      this.integrity = integrity;
+      cacheModes.set(url, cache);
+    } },
     fetch: async ({ url }) => 'network ' + url,
   });
   const dispatch = (type, request) => {
@@ -38,8 +43,15 @@ function worker() {
     return result;
   };
   const get = (path, mode = 'cors', method = 'GET') => dispatch('fetch', { url: new URL(path, origin).href, mode, method });
-  return { dispatch, get, assets, removed };
+  return { dispatch, get, assets, removed, cacheModes };
 }
+
+test('installation reuses hashed assets and revalidates stable URLs', async () => {
+  const { dispatch, cacheModes } = worker();
+  await dispatch('install');
+  assert.equal(cacheModes.get('/index.html'), 'no-cache');
+  assert.equal(cacheModes.get('/assets/workbench.js'), 'force-cache');
+});
 
 test('installation caches the shared app, while kit geometry is opt-in', async () => {
   const { dispatch, get, assets } = worker();

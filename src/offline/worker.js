@@ -6,7 +6,11 @@ const routes = /^\/(?:build|hobby-room|my-collections(?:\/[^/]+)?)?\/?$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(appCache).then((cache) => cache.addAll(
-    Object.entries(shell).map(([url, integrity]) => new Request(url, { integrity, cache: 'no-cache' }))
+    // Hashed assets are immutable. Reuse the first page load's responses
+    // during installation while still verifying the expected content.
+    Object.entries(shell).map(([url, integrity]) => new Request(url, {
+      integrity, cache: url.startsWith('/assets/') ? 'force-cache' : 'no-cache',
+    }))
   )));
 });
 

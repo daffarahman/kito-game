@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
-import { islands, readGlb, sceneMeshes, writeKit } from '../prepare-utils.mjs';
+import { islands, readGlb, sceneMeshes, writeKit } from '../../scripts/models/geometry.mjs';
 import { parts } from './parts.js';
 
-const { doc, accessor } = await readGlb(new URL('./sopwith.glb', import.meta.url));
+const { doc, accessor } = await readGlb(new URL('./source.glb', import.meta.url));
 const meshes = sceneMeshes(doc, accessor);
 const kit = new Map(Object.keys(parts).map((id) => [id, []]));
 const mesh = (...indices) => indices.flatMap((i) => meshes[i]);

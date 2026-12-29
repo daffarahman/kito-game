@@ -51,22 +51,13 @@ export default function PartsTray({ model, trays, codes, active, onTray, getScro
 
   return (
     <section className="parts-tray" aria-label="Parts trays">
-      <div className="tray-tabs" role="group" aria-label="Choose tray">
-        {trays.map(({ letter, name, ids }) => (
-          <button type="button" key={letter} aria-pressed={letter === active}
-            aria-label={`Tray ${letter} · ${name}`} title={name} onClick={() => onTray(letter)}>
-            {letter}
-            {ids.every((id) => installed.has(id)) && <Check size={12} strokeWidth={3} aria-label="Complete" />}
-          </button>
-        ))}
-      </div>
       <header className="tray-heading">
         <button className="drawer-toggle" type="button" aria-label={drawer === 'hidden' ? 'Open parts tray' : 'Minimize parts tray'}
           aria-expanded={drawer !== 'hidden'} onClick={() => onDrawer(drawer === 'hidden' ? 'compact' : 'hidden')}>
           {drawer === 'hidden' ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
         </button>
         <label className="tray-picker">
-          Tray {active} <ChevronDown size={16} aria-hidden="true" />
+          <span>{active}</span> <ChevronDown size={16} aria-hidden="true" />
           <select aria-label="Choose tray" value={active} onChange={(event) => onTray(event.target.value)}>
             {trays.map(({ letter, name }) => <option value={letter} key={letter}>{letter} · {name}</option>)}
           </select>
@@ -90,7 +81,7 @@ export default function PartsTray({ model, trays, codes, active, onTray, getScro
               aria-pressed={selected === id} data-dragging={dragId === id || undefined}
               onPointerDown={(event) => { if (!isFitted) start(event, id); }}
               onClick={(event) => { if (isFitted || event.detail === 0) pick(id); }}>
-              {image && <img src={image} alt="" draggable={false} />}
+              {image && <img src={image} width="192" height="144" alt="" draggable={false} />}
               <span className="part-code">{codes[id]}</span>
               {isFitted && <Check className="part-check" size={15} strokeWidth={3} aria-hidden="true" />}
             </button>

@@ -2,16 +2,45 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig } from 'vite';
+import wasm from 'vite-plugin-wasm';
 
-// Build the offline inventory from Vite's output, including lazy chunks. Public
-// icons and the manifest have stable URLs, so hash their contents too.
 export default defineConfig({
   // Browser test profiles contain locked files on Windows.
   server: { watch: { ignored: ['**/.taste-skill/**'] } },
-  plugins: [{
+  build: {
+    rollupOptions: {
+      output: {
+        assetFileNames({ originalFileNames }) {
+          const kit = originalFileNames[0]?.match(/^models\/([^/]+)\/(?:kit\.glb|cover\.webp|trays\.webp)$/);
+          return kit ? 'assets/kits/' + kit[1] + '/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]';
+        },
+        // Retain the large engines in the browser cache across game updates.
+        manualChunks(id) {
+          if (id.endsWith('.css')) return;
+          if (id.includes('/node_modules/@dimforge/')) return 'physics';
+          if (id.endsWith('/three/build/three.core.js')) return 'three-core';
+          if (id.includes('/node_modules/three/build/')) return 'three-renderer';
+          // Let workbench-only add-ons stay in the lazy workbench bundle.
+          if (id.includes('/node_modules/three/examples/')) return;
+          if (id.includes('/node_modules/')) return 'vendor';
+        },
+      },
+    },
+  },
+  plugins: [wasm(), {
+    name: 'kito-preload',
+    apply: 'build',
+    transformIndexHtml(_, { bundle }) {
+      return Object.keys(bundle).filter(name => /\.(wasm|woff2)$/.test(name)).map(name => ({
+        tag: 'link', attrs: { rel: 'preload', href: '/' + name, crossorigin: '',
+          as: name.endsWith('.wasm') ? 'fetch' : 'font' },
+      }));
+    },
+  }, {
     name: 'kito-offline',
     apply: 'build',
     writeBundle({ dir }, bundle) {
+      // Include lazy chunks and public assets with stable URLs.
       const shell = {};
       const kits = {};
       const icons = readdirSync('public').filter((file) => /^kito-.+\.png$/.test(file));
@@ -20,7 +49,8 @@ export default defineConfig({
         if (file.endsWith('.map')) continue;
         const data = readFileSync(join(dir, file));
         const integrity = 'sha256-' + createHash('sha256').update(data).digest('base64');
-        if (file.endsWith('.glb')) kits['/' + file] = { bytes: data.length, integrity };
+        // Characters are shared room assets. Only the large model kits are opt-in.
+        if (/(^|\/)kit-[^/]+\.glb$/.test(file)) kits['/' + file] = { bytes: data.length, integrity };
         else shell['/' + file] = integrity;
       }
       const version = createHash('sha256').update(JSON.stringify({ shell, kits })).digest('hex').slice(0, 16);

@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -7,7 +8,8 @@ export default {
   name: 'Curtiss P40B',
   description: 'Join the fuselage sections, fit nine panes into the canopy frames, and assemble each wing from its upper and lower skins. Finish with the landing gear, tyres and rims.',
   cover,
-  coverAspect: 1082 / 727,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
-import { islands, readGlb, sceneMeshes, writeKit } from '../prepare-utils.mjs';
+import { islands, readGlb, sceneMeshes, writeKit } from '../../scripts/models/geometry.mjs';
 import { parts } from './parts.js';
 
-const { doc, accessor } = await readGlb(new URL('./su27.glb', import.meta.url));
+const { doc, accessor } = await readGlb(new URL('./source.glb', import.meta.url));
 // Drop the two viewer transforms. The original artwork is Y-up with its nose along +Z.
 delete doc.nodes[0].matrix;
 delete doc.nodes[1].matrix;

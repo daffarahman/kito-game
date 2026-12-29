@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
-import { panels, prepareCar, select } from '../prepare-nissan.mjs';
+import { panels, prepareCar, select } from '../../scripts/models/nissan.mjs';
 import { parts } from './parts.js';
 
-const source = new URL('./nissan_z_proto.glb', import.meta.url);
+const source = new URL('./source.glb', import.meta.url);
 const { doc, image, meshes, groups, add, pair, corner, write } = await prepareCar(source, parts);
 const [script, , glass, lenses, lamps, smoked, brakes, alloys, black, rubber, trim, grille, chrome, lights] = groups;
 const body = panels(meshes[1]);

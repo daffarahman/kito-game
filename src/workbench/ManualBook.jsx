@@ -1,5 +1,4 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minimize2 } from 'lucide-react';
 import { createManualDiagrams } from './manualDiagrams.js';
 import './manual.css';
 
@@ -20,7 +19,7 @@ function Page({ side, step, model, diagrams, parts, number }) {
     <div className={`manual-page ${side}`}>
       {step === -1 ? <div className="manual-cover">
         <strong>MANUAL BOOK</strong>
-        <img src={model.cover} alt="" draggable={false} />
+        <img src={model.cover} width="800" height="500" alt="" draggable={false} />
         <span>{model.name}</span>
       </div> : <>
         <Diagram diagrams={diagrams} step={step} />
@@ -30,17 +29,6 @@ function Page({ side, step, model, diagrams, parts, number }) {
         </div>
       </>}
     </div>
-  );
-}
-
-// The cover can land on the bench while the 3D diagrams are still loading.
-export function ManualCover({ model }) {
-  return (
-    <aside className="manual" aria-hidden="true">
-      <div className="manual-surface">
-        <div className="manual-paper"><Page side="right" step={-1} model={model} /></div>
-      </div>
-    </aside>
   );
 }
 
@@ -55,36 +43,17 @@ export default function ManualBook({ model, codes, assets, spread, onSpreadChang
   const [expanded, setExpanded] = useState(false);
   const [turn, setTurn] = useState(null);
   const leaf = useRef(null);
-  const book = useRef(null);
-  const zoomButton = useRef(null);
-  const zoomFrom = useRef(null);
+  const reader = useRef(null);
   const gesture = useRef(null);
   const wheel = useRef(0);
   const clamp = (value) => Math.max(0, Math.min(last, value));
 
-  function zoom(value) {
-    if (expanded === value) return;
-    zoomFrom.current = book.current.getBoundingClientRect();
-    setExpanded(value);
-  }
-
-  // Measure only the endpoints. Composite the page textures at each frame without
-  // resizing the canvases or laying out the cover text during the zoom.
   useLayoutEffect(() => {
-    const from = zoomFrom.current;
-    if (!from || reduced) return;
-    const to = book.current.getBoundingClientRect();
-    const translate = `translateY(${from.top - to.top}px)`;
-    const timing = { duration: 440, easing: 'cubic-bezier(.22,.68,.22,1)' };
-    const sheets = book.current.animate([
-      { transform: `${translate} scale(${from.width / to.width})` }, { transform: 'none' },
-    ], timing);
-    const button = zoomButton.current.animate([{ transform: translate }, { transform: 'none' }], timing);
-    return () => { sheets.cancel(); button.cancel(); };
-  }, [expanded, reduced]);
+    if (expanded) reader.current?.focus({ preventScroll: true });
+  }, [expanded]);
 
   useEffect(() => {
-    if (turn) return;
+    if (!expanded || turn) return;
     const controller = new AbortController();
     const steps = [spread + 1, spread - 1]
       .filter((index) => index >= 1 && index <= last)
@@ -94,7 +63,7 @@ export default function ManualBook({ model, codes, assets, spread, onSpreadChang
       clearTimeout(timer);
       controller.abort();
     };
-  }, [diagrams, spread, last, turn]);
+  }, [diagrams, spread, last, turn, expanded]);
 
   function turnTo(value, progress = 0) {
     const to = clamp(value);
@@ -193,12 +162,17 @@ export default function ManualBook({ model, codes, assets, spread, onSpreadChang
     const ids = pageParts(stepAt(spread, side));
     return ids.map((id) => codes[id] + ' ' + model.parts[id].name).join(', ') || model.name;
   }).join(', ');
-  const Resize = expanded ? Minimize2 : Maximize2;
 
   return (
     <aside className="manual" aria-label="Manual Book" data-expanded={expanded}
-      onKeyDown={(event) => { if (event.key === 'Escape') zoom(false); }}>
-      <div ref={book} className="manual-surface">
+      onKeyDown={(event) => {
+        if (expanded && event.key === 'Escape') {
+          event.preventDefault();
+          setTurn(null);
+          setExpanded(false);
+        }
+      }}>
+      {expanded && <div className="manual-surface">
         <div className="manual-paper" aria-hidden="true">
           {page(turn ? Math.min(turn.from, turn.to) : spread, 'left')}
           {page(turn ? Math.max(turn.from, turn.to) : spread, 'right')}
@@ -208,15 +182,16 @@ export default function ManualBook({ model, codes, assets, spread, onSpreadChang
             {page(turn.to, forward ? 'left' : 'right')}
           </div>}
         </div>
-        <div className="manual-reader" role="slider" tabIndex={0} aria-label="Manual pages"
+        <div ref={reader} className="manual-reader" role="slider" tabIndex={0} aria-label="Manual pages"
           aria-valuemin={0} aria-valuemax={last} aria-valuenow={spread} aria-valuetext={label}
           onPointerDown={start} onPointerMove={slide} onPointerUp={finish} onPointerCancel={finish}
           onLostPointerCapture={finish} onWheel={scroll} onKeyDown={keyDown} />
-      </div>
-      <button ref={zoomButton} type="button" className="manual-resize" aria-label={expanded ? 'Shrink manual' : 'Enlarge manual'}
-        aria-expanded={expanded} onClick={() => zoom(!expanded)}>
-        <Resize size={16} strokeWidth={2.4} aria-hidden="true" />
-      </button>
+      </div>}
+      <button type="button" className="manual-resize hud-text" aria-expanded={expanded} onClick={() => {
+        setTurn(null);
+        if (!expanded && !spread) onSpreadChange(1);
+        setExpanded(!expanded);
+      }}>{expanded ? 'Close manual' : 'Manual'}</button>
     </aside>
   );
 }

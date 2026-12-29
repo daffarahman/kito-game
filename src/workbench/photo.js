@@ -1,4 +1,4 @@
-import logoUrl from '../assets/logo.svg';
+import logoUrl from '../assets/brand/kito.svg';
 
 async function drawWatermark(ctx, shortEdge) {
   const logo = new Image();
@@ -21,12 +21,13 @@ async function drawWatermark(ctx, shortEdge) {
   ctx.restore();
 }
 
-export async function photoCanvas(model, video, mirrored) {
+export async function photoCanvas(model, video, mirrored, background) {
   const photo = document.createElement('canvas');
   const { width, height } = model;
   photo.width = width;
   photo.height = height;
   const ctx = photo.getContext('2d');
+  if (background) ctx.drawImage(background, 0, 0, width, height);
   if (video) {
     if (!video.videoWidth || !video.videoHeight) throw new Error('No camera frame is available');
 

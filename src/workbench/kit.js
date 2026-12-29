@@ -1,5 +1,6 @@
 import { clampScale, DECAL_SHAPES, readStickerText } from './decals.js';
 import { coating, samePaint, validCoating } from './finishes.js';
+import { deskZoomLimit, deskZoomMin } from '../render/zoom.js';
 
 export const PRIMER = '#a3a9aa';
 export const WHITE = '#ffffff';
@@ -28,7 +29,36 @@ export function removalGroup(model, fitted, id) {
 
 export function detachParts(kit, ids) {
   const removed = new Set(ids);
-  return { ...kit, fitted: kit.fitted.filter((id) => !removed.has(id)) };
+  const fitted = kit.fitted.filter((id) => !removed.has(id));
+  const next = { ...kit, fitted, cut: [...new Set([...(kit.cut ?? []), ...kit.fitted.filter(id => removed.has(id))])] };
+  if (kit.sections) {
+    next.sections = kit.sections.map(group => group.filter(id => !removed.has(id))).filter(group => group.length);
+    if (!next.sections.length) delete next.sections;
+  }
+  return next;
+}
+
+// Older saves have a single build. Separate sections share paint and decals,
+// but only a physically joined build can go on display.
+export function sectionsOf(kit) {
+  return kit.sections ?? (kit.fitted.length ? [kit.fitted] : []);
+}
+
+export function mates(model, a, b) {
+  return model.parts[a].needs.includes(b) || model.parts[b].needs.includes(a);
+}
+
+// The keyboard workbench can also add a part to an existing room build.
+export function installPart(model, kit, id) {
+  if (kit.fitted.includes(id)) return kit;
+  const next = { ...kit, fitted: [...kit.fitted, id] };
+  if (kit.sections) {
+    next.sections = [...kit.sections];
+    const i = next.sections.findIndex(group => group.some(part => mates(model, id, part)));
+    if (i < 0) next.sections.push([id]);
+    else next.sections[i] = [...next.sections[i], id];
+  }
+  return next;
 }
 
 export const storageKey = (model) => model.storageKey ?? 'model-kit:' + model.slug + ':v1';
@@ -68,7 +98,7 @@ export function savePaints(paints) {
 
 export function readProgress(model, kit = readKit(model)) {
   const count = kit.fitted.length;
-  return { started: count > 0, completed: count === model.partIds.length };
+  return { started: count > 0, completed: count === model.partIds.length && sectionsOf(kit).length === 1 };
 }
 
 export function mergeColors(...palettes) {
@@ -118,7 +148,8 @@ export function normalizePlace(model, trays, saved) {
       const value = scroll?.[letter];
       return [letter, Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0];
     })),
-    view: validView ? { target: view.target, direction: view.direction, zoom: view.zoom } : null,
+    view: validView ? { target: view.target, direction: view.direction, zoom: view.zoom,
+      ...(Number.isFinite(view.lens) && view.lens >= deskZoomMin && view.lens <= deskZoomLimit ? { lens: view.lens } : {}) } : null,
   };
 }
 
@@ -171,9 +202,28 @@ export function readKit(model) {
 
 export function normalizeKit(model, saved) {
   if (!Array.isArray(saved?.fitted)) return EMPTY_KIT;
+  const wanted = new Set(saved.fitted);
   const fitted = [];
-  for (const id of model.partIds) {
-    if (saved.fitted.includes(id) && missingParts(model, id, fitted).length === 0) fitted.push(id);
+  const sections = [];
+  if (Array.isArray(saved.sections)) {
+    const remaining = new Set(model.partIds.filter(id => wanted.has(id)));
+    for (const group of saved.sections) {
+      if (!Array.isArray(group)) continue;
+      const ids = group.filter(id => remaining.delete(id));
+      if (!ids.length) continue;
+      const connected = new Set([ids[0]]);
+      for (const from of connected) {
+        for (const id of ids) if (!connected.has(id) && mates(model, from, id)) connected.add(id);
+      }
+      sections.push(ids.filter(id => connected.has(id)));
+    }
+    const assembled = new Set(sections.flat());
+    fitted.push(...model.partIds.filter(id => assembled.has(id)));
+  } else {
+    // Legacy single-model saves were written in manual dependency order.
+    for (const id of model.partIds) {
+      if (wanted.has(id) && !missingParts(model, id, fitted).length) fitted.push(id);
+    }
   }
   // Finishes and sticker anchors belong to their pieces, even in the tray.
   const paint = Object.fromEntries(model.partIds.filter((id) => typeof saved.paint?.[id] === 'string'
@@ -181,6 +231,11 @@ export function normalizeKit(model, saved) {
   const opacity = Object.fromEntries(model.partIds.map((id) => [id, saved.opacity?.[id]])
     .filter(([, value]) => Number.isFinite(value) && value >= 0 && value <= 1));
   const kit = { fitted, paint, opacity, decals: readDecals(saved.decals, model.partIds) };
+  if (sections.length) kit.sections = sections;
+  if (Array.isArray(saved.cut)) {
+    const cut = model.partIds.filter(id => saved.cut.includes(id));
+    if (cut.length) kit.cut = cut;
+  }
   const finishes = Object.keys(paint).filter((id) => validCoating(saved.finishes?.[id]));
   if (finishes.length) kit.finishes = Object.fromEntries(finishes.map((id) => {
     const { finish, gloss } = saved.finishes[id];

@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Box, Crosshair, Redo2, Undo2, Unplug, X } from 'lucide-react';
+import { Redo2, Undo2, X } from 'lucide-react';
 import { DecalLayer, useDecalMasks, useTextDecalMasks } from './Decals3D.jsx';
 import { materialProps } from './partMaterial.js';
 import { partPaint } from './finishes.js';
@@ -10,6 +10,7 @@ import { missingParts } from './kit.js';
 import './partActions.css';
 
 export function HistoryButtons({ history, onStep }) {
+  if (!history.past.length && !history.future.length) return null;
   return (
     <div className="edit-history" role="group" aria-label="Edit history">
       <button type="button" disabled={!history.past.length} aria-label="Undo" title="Undo (Ctrl+Z)"
@@ -24,17 +25,17 @@ export function PartActions({ model, codes, kit, id, hint, toggleHint, onInspect
   const fitted = kit.fitted.includes(id);
   const needs = missingParts(model, id, kit.fitted);
   return (
-    <section className="part-actions" aria-label="Selected part">
+    <section className="part-actions hud-text" aria-label="Selected part">
       <div role="status" className="part-name">
         <b>{codes[id]}</b> {model.parts[id].name}
         {needs.length > 0 && <small>Fit {needs.map((part) => codes[part]).join(' and ')} first</small>}
       </div>
       <div className="part-options">
-        <button type="button" onClick={onInspect}><Box size={17} /> Inspect</button>
+        <button type="button" onClick={onInspect}>Inspect</button>
         {fitted
-          ? <button type="button" onClick={onRemove}><Unplug size={17} /> Remove part</button>
+          ? <button type="button" onClick={onRemove}>Remove part</button>
           : !needs.length && <button type="button" aria-pressed={hint} onClick={toggleHint}>
-            <Crosshair size={17} /> {hint ? 'Hide placement' : 'Show placement'}
+            {hint ? 'Hide placement' : 'Show placement'}
           </button>}
       </div>
       <button type="button" className="clear-part" aria-label="Deselect part" onClick={onClose}><X size={18} /></button>
@@ -100,14 +101,12 @@ export function PartDialog({ type, model, codes, kit, id, removal, assets, onClo
         <h2 id="part-title">{title}</h2>
         {inspect ? <>
           <div className="inspection" aria-label="Rotate and zoom part">
-            <Canvas frameloop="demand" dpr={[1, 1.5]} camera={{ fov: 45 }}>
+            <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 45 }}>
               <Inspection part={assets.meshes[id]} definition={model.parts[id]} kit={kit} id={id} />
             </Canvas>
           </div>
           <p>Drag to rotate. Pinch or scroll to zoom.</p>
-        </> : reset ? <p>This copy will return to the kit shelf. This clears its paint and stickers and resets the manual.
-          To keep this build, choose Build another in My Collections.
-          You can undo it until you leave the workbench.</p> : <>
+        </> : reset ? <p>This clears the paint and stickers and resets the manual. You can undo it until you stand up.</p> : <>
           <p>These attached parts will also return to their trays. Paint and stickers stay on each part.</p>
           <ul>{removal.slice(1).map((part) => <li key={part}><b>{codes[part]}</b> {model.parts[part].name}</li>)}</ul>
         </>}

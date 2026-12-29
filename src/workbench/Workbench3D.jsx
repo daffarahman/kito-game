@@ -1,7 +1,6 @@
 import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CanvasTexture, DoubleSide, MathUtils, Plane, Raycaster, SRGBColorSpace, Vector2, Vector3 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import DecalInteraction, { DecalAnchor, rotateDecal } from './Decals3D.jsx';
 import { FittedParts, RenderBoundary, useKitParts } from './KitParts.jsx';
@@ -10,6 +9,8 @@ import { partPaint } from './finishes.js';
 import { createFitCheck } from './placement.js';
 import { listenForTaps } from './taps.js';
 import { photoCanvas } from './photo.js';
+import { useWorkshopRenderer } from '../render/useWorkshopRenderer.js';
+import { deskZoomLimit, deskZoomMin, listenForPinch, pointerNDC, wheelScale, zoomDesk } from '../render/zoom.js';
 
 const TARGET = new Vector3(0, -0.05, 0);
 const VIEW_DIRECTION = new Vector3(10.4, 6.05, 11.8).normalize();
@@ -31,40 +32,70 @@ function setView(camera, orbit, distance, view) {
     orbit.target.copy(TARGET);
     camera.position.copy(TARGET).addScaledVector(VIEW_DIRECTION, distance);
   }
-  orbit.update();
+  zoomDesk(camera, orbit, view?.lens ?? 1);
 }
 
-function Camera({ mode, dragging, cameraApi, initialView, saveView }) {
+function Camera({ mode, dragging, cameraApi, initialView, saveView, partMeshes }) {
   const { camera, gl, invalidate, size } = useThree();
   const controls = useRef();
   const baseDistance = useRef(null);
 
   useLayoutEffect(() => {
-    const orbit = new OrbitControls(camera, gl.domElement);
-    orbit.zoomSpeed = 0.78;
+    const canvas = gl.domElement;
+    const orbit = new OrbitControls(camera, canvas);
+    // Keep orbit and pan, but use a lens for zoom so the camera cannot
+    // travel through a cockpit or a wing on the near side of the model.
+    orbit.enableZoom = false;
+    const ray = new Raycaster();
     function changed() {
       invalidate();
       if (!baseDistance.current) return;
       const offset = camera.position.clone().sub(orbit.target);
       // Relative distance preserves the framing across device sizes.
-      saveView({ target: orbit.target.toArray(), zoom: offset.length() / baseDistance.current,
+      saveView({ target: orbit.target.toArray(), zoom: offset.length() / baseDistance.current, lens: camera.zoom,
         direction: offset.normalize().toArray() });
     }
+    function zoom(factor, pointer) {
+      if (!orbit.enabled) return;
+      const next = MathUtils.clamp(camera.zoom * factor, deskZoomMin, deskZoomLimit);
+      if (next === camera.zoom) return;
+      let anchor;
+      if (pointer) {
+        camera.updateMatrixWorld();
+        ray.setFromCamera(pointer, camera);
+        const [hit] = ray.intersectObjects(Object.values(partMeshes.current), false);
+        const plane = new Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), orbit.target);
+        anchor = hit?.point ?? ray.ray.intersectPlane(plane, new Vector3());
+      }
+      zoomDesk(camera, orbit, next, anchor);
+      changed();
+    }
+    function wheel(e) {
+      e.preventDefault();
+      zoom(wheelScale(e), pointerNDC(canvas, e.clientX, e.clientY));
+    }
+    const stopPinch = listenForPinch(canvas, zoom);
+    canvas.addEventListener('wheel', wheel, { passive: false });
     orbit.addEventListener('change', changed);
     controls.current = orbit;
-    cameraApi.current = (view) => { setView(camera, orbit, baseDistance.current ?? VIEW_DISTANCE, view); invalidate(); };
+    cameraApi.current = {
+      zoom,
+      reset(view) { setView(camera, orbit, baseDistance.current ?? VIEW_DISTANCE, view); changed(); },
+    };
     return () => {
+      stopPinch();
+      canvas.removeEventListener('wheel', wheel);
       orbit.removeEventListener('change', changed);
       orbit.dispose();
       controls.current = undefined;
       cameraApi.current = undefined;
     };
-  }, [camera, cameraApi, gl, invalidate, saveView]);
+  }, [camera, cameraApi, gl, invalidate, partMeshes, saveView]);
 
   useLayoutEffect(() => {
     if (!size.width || !size.height) return;
     const orbit = controls.current;
-    const painting = mode === 'paint';
+    const painting = mode === 'paint' || mode === 'stickers';
     const withPanel = mode === 'build' || painting;
     const bottomTray = withPanel && size.width <= 739 && size.height >= size.width;
     const tray = painting ? MathUtils.clamp(size.width * 0.19, 230, 272)
@@ -82,7 +113,7 @@ function Camera({ mode, dragging, cameraApi, initialView, saveView }) {
     else if (withPanel && !bottomTray) camera.setViewOffset(size.width, size.height, -shift, 0, size.width, size.height);
     else camera.clearViewOffset();
     orbit.minDistance = MIN_VIEW_DISTANCE;
-    orbit.maxDistance = distance / 0.52;
+    orbit.maxDistance = distance / deskZoomMin;
     const previous = baseDistance.current;
     baseDistance.current = distance;
     if (previous === null) {
@@ -140,8 +171,9 @@ function photoBackground() {
 }
 
 function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibleDecals, dragId, lastFit, reduced,
-  selectedDecalId, decalControls, actions, interaction, onReady, initialView, saveView }) {
-  const { camera, gl, invalidate, scene } = useThree();
+  selectedDecalId, decalControls, actions, interaction, onReady, initialView, saveView, graphics, setDpr }) {
+  const { camera, gl, invalidate } = useThree();
+  const draw = useWorkshopRenderer(graphics, setDpr);
   const cameraApi = useRef();
   const floating = useRef();
   const fittingPreview = useRef();
@@ -211,10 +243,10 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
         return true;
       }
       const [hit] = raycaster.intersectObjects(Object.values(partMeshes.current), false);
-      if (!hit) return false;
+      if (!hit) return actions.current.pickTool(x, y);
       actions.current.pick(hit.object.userData.partId);
       return true;
-    }, () => cameraApi.current?.());
+    }, () => cameraApi.current?.reset());
   }, [actions, camera, checkFit, dragId, gl, mode, model, ndc, normal, parts, raycaster, viewSize]);
 
   useLayoutEffect(() => {
@@ -240,16 +272,16 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
         decalEditor.preview = decal;
         invalidate();
       },
-      reset(view) { cameraApi.current?.(view); },
-      async capture(video, mirrored) {
+      reset(view) { cameraApi.current?.reset(view); },
+      zoom(factor) { cameraApi.current?.zoom(factor); },
+      async capture(video, mirrored, background) {
         // Read immediately after rendering so the WebGL drawing buffer can be discarded normally.
-        gl.render(scene, camera);
-        const photo = await photoCanvas(gl.domElement, video, mirrored);
+        const photo = await photoCanvas(draw(), video, mirrored, background);
         return new Promise((resolve) => photo.toBlob(resolve, 'image/png'));
       },
     };
     return () => { interaction.current = undefined; };
-  }, [actions, camera, checkFit, decalEditor, gl, interaction, invalidate, model, ndc, normal, parts, plane, raycaster, reduced, scene, viewSize]);
+  }, [actions, camera, checkFit, decalEditor, gl, interaction, invalidate, model, ndc, normal, parts, plane, raycaster, reduced, draw, viewSize]);
 
   useFrame(() => {
     const mesh = floating.current;
@@ -267,7 +299,7 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
   return (
     <>
       {mode === 'photo' && !liveCamera && <primitive object={backdrop} attach="background" />}
-      <Camera mode={mode} dragging={Boolean(dragId)} cameraApi={cameraApi} initialView={initialView} saveView={saveView} />
+      <Camera mode={mode} dragging={Boolean(dragId)} cameraApi={cameraApi} initialView={initialView} saveView={saveView} partMeshes={partMeshes} />
       {mode === 'stickers' && <DecalInteraction actions={actions} parts={parts} partMeshes={partMeshes} onPreview={setMovingDecal} />}
       <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.12} />
       <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.25} castShadow
@@ -300,23 +332,14 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
   );
 }
 
-export default function Workbench3D({ opening, ...props }) {
-  // Preload geometry while the box settles, then warm up WebGL in the
-  // background without advancing the user's unpacking steps.
-  const [revealed, setRevealed] = useState(false);
-  useEffect(() => {
-    if (!opening) return;
-    useLoader.preload(GLTFLoader, props.model.geometry);
-    const timer = setTimeout(() => setRevealed(true), 1960);
-    return () => clearTimeout(timer);
-  }, [opening, props.model.geometry]);
-  if (opening && !revealed) return null;
+export default function Workbench3D(props) {
+  const [dpr, setDpr] = useState(1);
   return (
     <RenderBoundary onError={props.onError}>
-      <Canvas shadows="variance" dpr={[1, 1.7]} frameloop="demand"
+      <Canvas shadows="variance" dpr={dpr} frameloop="demand"
         gl={{ antialias: true, alpha: true }} camera={{ position: EYE, near: 0.05, far: 120 }}>
         <Suspense fallback={null}>
-          <Model {...props} />
+          <Model {...props} setDpr={setDpr} />
         </Suspense>
       </Canvas>
     </RenderBoundary>

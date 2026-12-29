@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -7,7 +8,8 @@ export default {
   name: 'Sopwith Camel',
   description: 'Fit the open cockpit and rotary engine, then join the two sets of wings with struts and crossed rigging. Finish with the landing gear and wheel covers.',
   cover,
-  coverAspect: 699 / 457,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

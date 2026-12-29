@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, ChevronRight, Download, FileDown, FileUp, HardDriveDownload, MonitorSmartphone,
-  Trash2, WifiOff, X } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import { models } from '../../models/index.js';
 import { createSave, importSave, parseSave, previewSave } from '../saves.js';
 import { useOffline } from './OfflineProvider.jsx';
@@ -17,7 +16,7 @@ function Install() {
       if (!install) return setHelp(!help);
       try { await install(); } catch { setHelp(true); }
     }}>
-      <HardDriveDownload size={18} /> Install Kito <ChevronRight size={17} />
+      Install Kito
     </button>
     {help && <p>In your browser menu, choose Install app or Add to Home Screen. On iPhone or iPad, open Share in Safari and choose Add to Home Screen.</p>}
   </>;
@@ -40,7 +39,7 @@ export function KitDownload({ model }) {
   </>;
 }
 
-function Downloads({ onView }) {
+function Downloads() {
   const { online, saved, pending, status, error, catalog, toggle } = useOffline();
   return <>
     <p role="status">{status || (online ? 'Download kits to build without a connection. Removing a download keeps your saves.'
@@ -53,18 +52,15 @@ function Downloads({ onView }) {
         const busy = pending === path;
         const info = catalog.kits[path];
         return <li key={path}>
-          <button type="button" disabled={!ready && (!online || !!pending || !info)}
-            aria-label={(ready ? 'View ' : 'Download ') + model.name} aria-describedby={'size-' + model.slug}
-            onClick={() => ready ? onView(model) : toggle(model)}>
-            <img src={model.cover} alt="" />
+          <button type="button" disabled={!!pending || !info || (!online && !ready)}
+            aria-label={(ready ? 'Remove download of ' : 'Download ') + model.name} aria-describedby={'size-' + model.slug}
+            onClick={() => toggle(model)}>
             <span>{model.name}
               <small id={'size-' + model.slug} aria-live="polite">{busy ? (ready ? 'Removing…' : 'Downloading…')
-                : <>{ready && <><Check size={14} /> Offline · </>}{info && size(info.bytes)}</>}</small>
+                : <>{ready && 'Saved offline · '}{info && size(info.bytes)}</>}</small>
             </span>
-            {ready ? <ChevronRight size={18} /> : <Download size={18} />}
+            {ready ? <Trash2 size={18} /> : <Download size={18} />}
           </button>
-          {ready && <button type="button" disabled={!!pending} title="Remove download"
-            aria-label={'Remove download of ' + model.name} onClick={() => toggle(model)}><Trash2 size={17} /></button>}
         </li>;
       })}
     </ul>}
@@ -129,7 +125,7 @@ function SaveFiles({ game, onImport }) {
           <small>File · {build.kit.fitted.length} fitted</small>
         </div>;
       })}
-      <p>{!preview.changes.length && 'No build changes. '}Kito will combine your palettes and restore the selected kit and display order.</p>
+      <p>{!preview.changes.length && 'No build changes. '}Kito will combine your paint kits and restore the selected model and display order.</p>
       {!!preview.conflicts.length && <>
         <p>{replace ? 'Importing will overwrite the matching builds on this device.' : 'Kito will keep both versions of each changed build.'}</p>
         <label><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
@@ -138,42 +134,26 @@ function SaveFiles({ game, onImport }) {
       <button type="button" className="room-button primary" onClick={apply}>{replace ? 'Replace and import' : 'Import collection'}</button>
       <button type="button" className="room-button" onClick={() => { setPreview(null); setError(''); }}>Cancel</button>
     </> : <>
-      <h3>Continue on another device</h3>
-      <p>Export your collection, send the file to your other device, then open Play anywhere and import it there.</p>
-      <button type="button" className="room-button primary" onClick={download}><FileDown size={18} /> Export save</button>
+      <button type="button" className="room-button" onClick={download}>Export save</button>
       <input hidden ref={input} type="file" accept=".json,application/json" onChange={read} />
       <button type="button" className="room-button" onClick={() => input.current.click()} disabled={reading || game.sessionOnly}>
-        <FileUp size={18} /> {reading ? 'Reading…' : 'Import save'}
+        {reading ? 'Reading…' : 'Import save'}
       </button>
       <p>{game.sessionOnly ? 'Import needs browser storage. Export this session before you close it.'
-        : 'Your builds, paints, stickers and booklet pages travel with the file. Download offline kits separately on each device.'}</p>
+        : 'Saves include builds, paints, stickers and manual pages. Offline kits download separately.'}</p>
     </>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
 
-export default function PlayAnywhere({ game, onImport, onView }) {
-  const dialog = useRef(null);
-  const [page, setPage] = useState(null);
-  const { online } = useOffline();
-  const Icon = online ? MonitorSmartphone : WifiOff;
+export default function PlayAnywhere({ game, onImport, page: screen }) {
+  const [page, setPage] = useState('files');
+  if (screen) return screen === 'kits' ? <Downloads /> : <SaveFiles game={game} onImport={onImport} />;
   return <>
-    <button type="button" className="anywhere-trigger" aria-label="Play anywhere" aria-haspopup="dialog"
-      title={online ? 'Offline kits and save files' : 'Offline · Open downloaded kits and save files'}
-      onClick={() => { setPage('kits'); dialog.current.showModal(); }}>
-      <Icon size={18} aria-hidden="true" /> Play anywhere
-    </button>
-    <dialog ref={dialog} className="kit-dialog anywhere" aria-labelledby="anywhere-title" onClose={() => setPage(null)}>
-      <header>
-        <h2 id="anywhere-title">Play anywhere</h2>
-        <button type="button" className="room-icon" aria-label="Close" onClick={() => dialog.current.close()}><X size={20} /></button>
-      </header>
-      <div className="anywhere-switch">
-        <button type="button" aria-pressed={page === 'kits'} onClick={() => setPage('kits')}>Offline kits</button>
-        <button type="button" aria-pressed={page === 'files'} onClick={() => setPage('files')}>Save files</button>
-      </div>
-      {page === 'kits' && <Downloads onView={onView} />}
-      {page === 'files' && <SaveFiles game={game} onImport={(id) => { dialog.current.close(); onImport(id); }} />}
-    </dialog>
+    <div className="anywhere-switch">
+      <button type="button" aria-pressed={page === 'files'} onClick={() => setPage('files')}>Save files</button>
+      <button type="button" aria-pressed={page === 'kits'} onClick={() => setPage('kits')}>Downloads</button>
+    </div>
+    {page === 'kits' ? <Downloads /> : <SaveFiles game={game} onImport={onImport} />}
   </>;
 }

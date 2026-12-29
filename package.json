@@ -1,24 +1,34 @@
 {
-  "name": "shuttle-carrier-model-kit",
+  "name": "kito-model-workshop",
   "private": true,
   "type": "module",
+  "imports": {
+    "#rapier": {
+      "node": "@dimforge/rapier3d-compat",
+      "default": "@dimforge/rapier3d"
+    }
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "prepare-kit": "node models/space-shuttle-nasa-transport/prepare.mjs && node models/messerchmit-bf-109/prepare.mjs && node models/curtiss-p40/prepare.mjs && node models/sopwith-camel/prepare.mjs && node models/su-27/prepare.mjs && node models/grumman-f6f/prepare.mjs && node models/nissan-z-proto/prepare.mjs && node models/nissan-skyline-r34-gtr/prepare.mjs"
+    "test": "node --test",
+    "prepare-kit": "node scripts/models/prepare.mjs"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "5.2.7",
-    "@fontsource/inter": "5.2.8",
+    "@dimforge/rapier3d": "0.19.3",
+    "@fontsource/jersey-10": "5.2.7",
     "@react-three/fiber": "^9.4.0",
     "lucide-react": "^0.468.0",
+    "meshoptimizer": "1.3.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.19.3",
     "pngjs": "7.0.0",
-    "vite": "^7.2.0"
+    "vite": "^7.2.0",
+    "vite-plugin-wasm": "3.5.0"
   }
 }

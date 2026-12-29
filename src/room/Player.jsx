@@ -1,0 +1,496 @@
+import React, { use, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { Euler, MathUtils, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
+import { findTarget, seats, shelfPlacement, spawn, walk } from './navigation.js';
+import { at, offset, targetAt, tiltedPose, tiltedSize } from './sandbox.js';
+import { approachFit, nearestFit } from './fitting.js';
+import { frameBudget, renderDpr } from '../render/quality.js';
+import { listenForPinch, roomZoomLimit, wheelScale, zoomKey, zoomRoom } from '../render/zoom.js';
+import { useWorkshopRenderer } from '../render/useWorkshopRenderer.js';
+import { createPhysics, physicsReady } from './physics.js';
+import { placePrompt } from './prompts.js';
+import { projectLaptop } from './Laptop.jsx';
+import { clearBrushAim, createHands, needsSupport } from './hands.js';
+
+const clampPitch = n => MathUtils.clamp(n, -1.49, 1.28);
+const keys = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+const actions = { KeyE: 'use', KeyX: 'special', KeyQ: 'swap', KeyG: 'both', KeyT: 'throw',
+  KeyR: 'rotate', KeyV: 'tilt', Escape: 'escape', KeyM: 'laptop', KeyZ: 'prev', KeyC: 'next' };
+const isCutter = o => o?.type === 'cutter';
+
+function sameHit(a, b) {
+  if (a?.fit || b?.fit) return a?.fit?.site === b?.fit?.site &&
+    a.fit.ready === b.fit.ready && a.fit.aligned === b.fit.aligned && a.object === b.object;
+  return a === b || (a?.object && a.object === b?.object && a.slot === b.slot && a.inside === b.inside);
+}
+
+export default function Player({ input, preview, holder, zones, objects, onTarget, onAction, onLock,
+  seat, paused, sensitivity, carried, other, onStep, onLand, onStroke, onRest, solids, setDpr, graphics }) {
+  const { camera, gl, invalidate, size } = useThree();
+  const draw = useWorkshopRenderer(graphics, setDpr);
+  const ray = useMemo(() => new Raycaster(), []);
+  const reduced = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)'), []);
+  const p = input.current;
+  const current = useRef(null);
+  const target = useRef(null);
+  const travel = useRef(0);
+  use(physicsReady);
+  const physics = useMemo(() => createPhysics(solids), [solids]);
+  const hands = useMemo(createHands, []);
+  useLayoutEffect(() => () => hands.dispose(), [hands]);
+  const wasMoving = useRef(true);
+  const lastShadow = useRef(0);
+  const animating = useRef(false);
+  const budget = useMemo(() => frameBudget(), [size.width, size.height, graphics.resolution]);
+  const lastSave = useRef(0);
+  useLayoutEffect(() => {
+    p.physics = physics;
+    const save = () => current.current.onRest(physics.changes(), true);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      p.physics = null;
+      physics.dispose();
+    };
+  }, [p, physics]);
+  useLayoutEffect(() => {
+    physics.sync(objects, [carried?.key, other?.key]);
+    for (const key of p.turns.keys()) {
+      if (key !== carried?.key && key !== other?.key) p.turns.delete(key);
+    }
+    for (const [key, shape] of p.shapes) physics.shape(key, shape);
+    wasMoving.current = true;
+  }, [physics, objects, carried, other, p]);
+
+  useLayoutEffect(() => {
+    current.current = { seat, paused, sensitivity, onAction, onLock, carried, other, zones, objects, onStroke, onRest };
+    if (paused || seat) {
+      p.held.clear();
+      p.stick.set(0, 0);
+      if (document.pointerLockElement === gl.domElement) document.exitPointerLock();
+    }
+    invalidate();
+  });
+
+  useLayoutEffect(() => {
+    const canvas = gl.domElement;
+    let drag;
+    let hovered;
+    const locked = () => document.pointerLockElement === canvas;
+    const active = () => !current.current.paused && !current.current.seat;
+    function reset() {
+      p.held.clear();
+      if (drag?.cut) { current.current.onStroke(0); p.strokeTarget = null; p.stroke = 0; }
+      drag = null;
+      p.stick.set(0, 0);
+      invalidate();
+    }
+    function toggleLock() {
+      if (locked()) document.exitPointerLock();
+      else if (canvas.requestPointerLock) {
+        try { canvas.requestPointerLock()?.catch(() => onLock(false)); }
+        catch { onLock(false); }
+      }
+    }
+    function lockChange() {
+      reset();
+      p.mouse.set(0, 0);
+      current.current.onLock(locked());
+      invalidate();
+    }
+    function look(dx, dy) {
+      const speed = 0.003 * current.current.sensitivity / p.zoom;
+      p.pose.yaw -= dx * speed;
+      p.pose.pitch = clampPitch(p.pose.pitch - dy * speed);
+      p.mouse.set(0, 0);
+      invalidate();
+    }
+    function point(e, hover = false) {
+      const rect = canvas.getBoundingClientRect();
+      p.mouse.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
+      // The room is rendered on demand. Moving over the same surface with
+      // empty hands only changes the aim ray, not a pixel of the scene.
+      if (hover && !current.current.carried && !animating.current && sameHit(target.current, pick())) return;
+      invalidate();
+    }
+    function laptopTarget() {
+      const el = document.elementFromPoint(innerWidth * (p.mouse.x + 1) / 2, innerHeight * (1 - p.mouse.y) / 2);
+      return p.screen?.contains(el) ? el : null;
+    }
+    function pick() {
+      const state = current.current;
+      ray.setFromCamera(p.mouse, camera);
+      const hit = physics.cast(ray.ray);
+      if (!state.carried && hit?.object && p.tour?.obscures(ray.ray, hit.distance)) return null;
+      if (hit?.object?.shop && hit.distance > 3.65) return null;
+      const target = hit?.object ? targetAt(hit) : findTarget(ray.ray, state.zones, hit?.distance);
+      const fit = nearestFit(p.sites, ray.ray, hit, physics.pose, p.shapes.get(state.carried?.key)?.size);
+      return fit ? { ...target, fit } : target;
+    }
+    function sample(obj, second = false) {
+      const bulky = second && needsSupport(obj, p);
+      const cursor = second ? new Vector2(-0.62, bulky ? -0.32 : -0.45) : p.mouse;
+      ray.setFromCamera(cursor, camera);
+      const sight = ray.ray;
+      const turn = p.turns.get(obj.key);
+      const yaw = p.pose.yaw + (second ? -0.18 : 0) + (turn?.yaw ?? 0);
+      const pitch = turn?.pitch ?? 0;
+      const dimensions = p.shapes.get(obj.key)?.size ?? obj.size;
+      const turned = tiltedSize(dimensions, pitch);
+      const hit = physics.cast(sight, 4.6);
+      const shelf = obj.type === 'model' && hit && !hit.object
+        ? shelfPlacement(hit.point, yaw, turned) : null;
+      const goal = shelf ?? (hit && hit.normal.y > 0.4 ? at(hit.point.x, hit.point.y, hit.point.z, yaw) : null);
+      const reach = second ? (bulky ? 1.15 : 0.85) : p.reach;
+      const distance = Math.min(hit ? Math.max(0.38, hit.distance - 0.12) : 4, reach);
+      const v = sight.at(distance, new Vector3());
+      let pose = at(v.x, Math.max(0.02, v.y - turned[1] / 2), v.z, yaw);
+      if (goal && distance > hit.distance - 0.25) pose.y = Math.max(pose.y, goal.y + 0.042);
+      pose = tiltedPose(pose, pitch, dimensions[1], turned[1]);
+      const gate = p.strokeTarget ?? (target.current?.slot ? target.current : null);
+      if (obj.type === 'brush' && !second) {
+        const stroke = p.dab;
+        const t = stroke ? (performance.now() - stroke.start) / 440 : 1;
+        const jar = hit?.object?.type === 'paint';
+        let tip;
+        if (t < 1 && stroke.key === obj.key) {
+          tip = stroke.point.clone();
+          tip.y += 0.095 * (1 - Math.sin(Math.PI * t));
+          invalidate();
+        } else if (jar) {
+          tip = new Vector3().copy(offset(hit.pose, 0, 0.184, 0));
+        } else if (hit?.object?.type === 'model') {
+          tip = hit.point.clone().addScaledVector(sight.direction, -0.045);
+        } else {
+          tip = new Vector3(Math.min(0.068, camera.aspect * 0.08), -0.14, -0.78)
+            .applyQuaternion(camera.quaternion).add(camera.position);
+        }
+        // The brush points down into a jar, and lies at a shallower angle on the model.
+        const aiming = jar || hit?.object?.type === 'model' || t < 1;
+        const q = new Quaternion().setFromEuler(new Euler(jar ? -1.04 : -0.53 + (aiming ? 0 : pitch),
+          (aiming ? p.pose.yaw : yaw) + 1.03, 0, 'YXZ'));
+        const base = new Vector3(0, -obj.size[1] / 2, obj.size[2] / 2).applyQuaternion(q).add(tip);
+        pose = { ...at(base.x, base.y, base.z, yaw), q: q.toArray() };
+      } else if (!second && isCutter(obj) && gate) {
+        const { object, slot } = gate;
+        pose = offset(physics.pose(object), slot.x, 0.048 + (1 - (p.stroke || 0)) * 0.076, slot.z - slot.d * 0.36 + 0.149);
+      } else if (!second && isCutter(obj)) {
+        const side = new Vector3(Math.min(0.16, camera.aspect * 0.16), -0.12, -0.6)
+          .applyQuaternion(camera.quaternion).add(camera.position);
+        pose = tiltedPose(at(side.x, side.y, side.z, yaw + 0.58), pitch, dimensions[1], turned[1]);
+      }
+      return { pose, goal: tiltedPose(goal, pitch, dimensions[1], turned[1]), footprint: goal,
+        depthScale: turned[2] / dimensions[2], direction: sight.direction.clone() };
+    }
+    function action(op, hit = pick()) {
+      if (op === 'use') {
+        const control = laptopTarget()?.closest('button, input, a, select, label');
+        if (control) { control.click(); return; }
+      }
+      current.current.onAction(op, hit);
+      invalidate();
+    }
+    function down(e) {
+      if (!active()) return;
+      if (!locked()) point(e);
+      const hit = pick();
+      const { carried } = current.current;
+      if (e.button === 2) {
+        reset();
+        return action(carried ? 'throw' : 'special', hit);
+      }
+      if (e.button !== 0 || drag) return;
+      const cut = hit?.slot && isCutter(carried);
+      if (locked() && !cut) return action('use', hit);
+      if (!locked()) canvas.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, distance: 0, hit, cut, moved: false,
+        grab: !carried && hit?.object && !e.shiftKey };
+      if (cut) {
+        p.strokeTarget = hit;
+        p.stroke = 0;
+        invalidate();
+      }
+    }
+    function stroke(dy) {
+      if (drag.done) return;
+      drag.distance = Math.max(0, drag.distance + dy);
+      p.stroke = Math.min(1, drag.distance / MathUtils.clamp(innerHeight * 0.087, 34, 76));
+      current.current.onStroke(p.stroke);
+      if (p.stroke === 1) {
+        drag.done = true;
+        action('cut', drag.hit);
+      }
+      invalidate();
+    }
+    function move(e) {
+      if (!active() || locked()) return;
+      if (!drag) {
+        // Leave a short corridor to the prompt so the mouse can reach its buttons.
+        const rect = !current.current.carried && p.prompt?.getBoundingClientRect();
+        if (rect && e.clientX >= rect.left && e.clientX <= rect.right &&
+          e.clientY >= rect.top - (p.prompt.dataset.side === 'below' ? 27 : 0) && e.clientY < rect.bottom + 27) return;
+        if (e.pointerType === 'mouse') point(e, true);
+        return;
+      }
+      if (e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      if (!drag.moved && drag.grab) action('use', drag.hit);
+      drag.moved = true;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      if (drag.cut) return stroke(dy);
+      if (drag.grab) return point(e);
+      const speed = e.pointerType === 'mouse' ? 1 : 1.6;
+      look(dx * speed, dy * speed);
+    }
+    function mouseMove(e) {
+      if (!locked() || !active()) return;
+      if (drag?.cut) stroke(e.movementY);
+      else look(e.movementX, e.movementY);
+    }
+    function up(e) {
+      if (drag?.id !== e.pointerId) return;
+      const gesture = drag;
+      drag = null;
+      if (gesture.cut) {
+        p.strokeTarget = null;
+        p.stroke = 0;
+        current.current.onStroke(0);
+        invalidate();
+        return;
+      }
+      if (!active() || (gesture.moved && !gesture.grab)) return;
+      point(e);
+      action('use');
+      if (e.pointerType !== 'mouse') p.mouse.set(0, 0);
+    }
+    function leave(e) {
+      if (!drag && !e.relatedTarget?.closest?.('.field-hud')) { p.mouse.set(0, 0); invalidate(); }
+    }
+    function keydown(e) {
+      if (!active() || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,select,textarea')) return;
+      const factor = zoomKey(e);
+      if (factor !== undefined) {
+        e.preventDefault();
+        zoom(factor, p.mouse);
+      } else if (keys.includes(e.code)) {
+        e.preventDefault();
+        p.mouse.set(0, 0);
+        p.held.add(e.code);
+        invalidate();
+      } else if (!e.repeat) {
+        if (e.code === 'KeyF') toggleLock();
+        if (actions[e.code]) {
+          if (drag?.cut) reset();
+          const op = actions[e.code];
+          action(e.shiftKey && (op === 'rotate' || op === 'tilt') ? op + 'Back' : op);
+        }
+      }
+    }
+    function keyup(e) { p.held.delete(e.code); }
+    function zoom(factor, pointer) {
+      if (!active()) return;
+      const next = factor ? MathUtils.clamp(p.zoom * factor, 1, roomZoomLimit) : 1;
+      if (next === p.zoom) return;
+      if (factor) zoomRoom(p.pose, camera, p.zoom, next, pointer, clampPitch);
+      p.zoom = next;
+      invalidate();
+    }
+    function wheel(e) {
+      if (!active()) return;
+      e.preventDefault();
+      if (!locked()) point(e);
+      const { carried } = current.current;
+      const body = laptopTarget()?.closest('.laptop-body');
+      if (body && !e.shiftKey && !e.ctrlKey) body.scrollTop += e.deltaY;
+      else if (carried && !isCutter(carried) && carried.type !== 'brush' && !e.shiftKey && !e.ctrlKey) {
+        p.reach = MathUtils.clamp(p.reach + e.deltaY * 0.0018, 0.52, 3.6);
+      } else zoom(wheelScale(e), p.mouse);
+      invalidate();
+    }
+    function context(e) { e.preventDefault(); }
+    const events = [
+      [window, 'keydown', keydown], [window, 'keyup', keyup], [window, 'blur', reset],
+      [document, 'pointerlockchange', lockChange], [document, 'mousemove', mouseMove],
+      [canvas, 'pointerdown', down], [canvas, 'pointermove', move], [canvas, 'pointerup', up],
+      [canvas, 'pointercancel', reset], [canvas, 'pointerleave', leave],
+      [canvas, 'wheel', wheel], [canvas, 'contextmenu', context],
+    ];
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. E to pick up or place, X to open. Plus and minus to zoom, 0 to reset.');
+    for (const [node, event, handler] of events) node.addEventListener(event, handler);
+    const stopPinch = listenForPinch(canvas, zoom, () => {
+      reset();
+      p.mouse.set(0, 0);
+    });
+    p.resetZoom = () => zoom(0);
+    p.invalidate = invalidate;
+    p.toggleLock = toggleLock;
+    p.peek = pick;
+    p.sample = sample;
+    p.aimedPart = obj => {
+      const node = p.nodes.get(obj.key);
+      if (!node) return null;
+      ray.setFromCamera(p.mouse, camera);
+      return ray.intersectObject(node).find(hit => hit.object.userData.partId);
+    };
+    p.action = action;
+    p.highlight = () => {
+      const next = locked() && active() && !current.current.carried && !p.screen?.hidden
+        ? laptopTarget()?.closest('button, input') : null;
+      if (hovered !== next) {
+        hovered?.removeAttribute('data-aim');
+        hovered = next;
+        hovered?.setAttribute('data-aim', 'true');
+      }
+    };
+    p.toolAt = (x, y) => {
+      const bounds = canvas.getBoundingClientRect();
+      ray.setFromCamera(new Vector2((x - bounds.left) * 2 / bounds.width - 1,
+        1 - (y - bounds.top) * 2 / bounds.height), camera);
+      if (current.current.seat === 'paint') return physics.cast(ray.ray)?.object?.jar;
+      return holder.current && ray.intersectObject(holder.current).find(hit => hit.object.name === 'tray')?.object.userData.tray;
+    };
+    p.capture = () => {
+      const visible = hands.group.visible;
+      hands.group.visible = false;
+      try { return draw(); }
+      finally { hands.group.visible = visible; invalidate(); }
+    };
+    return () => {
+      stopPinch();
+      reset();
+      for (const [node, event, handler] of events) node.removeEventListener(event, handler);
+    };
+  }, [p, gl, camera, draw, holder, ray, invalidate, onLock, physics, hands]);
+
+  useFrame((_, delta) => {
+    const level = graphics.resolution ? undefined : budget(delta, animating.current);
+    animating.current = false;
+    if (level !== undefined) setDpr(renderDpr(size.width, size.height, window.devicePixelRatio, level));
+    const dt = Math.min(delta, 0.1);
+    const pose = p.pose;
+    let distance = 0;
+    if (!seat && !paused && (p.held.size || p.stick.lengthSq())) {
+      const key = name => +p.held.has(name);
+      pose.yaw += (key('ArrowLeft') - key('ArrowRight')) * 1.88 * dt / p.zoom;
+      pose.pitch = clampPitch(pose.pitch + (key('ArrowUp') - key('ArrowDown')) * 1.52 * dt / p.zoom);
+      const x = pose.x, z = pose.z;
+      walk(pose, key('KeyD') - key('KeyA') + p.stick.x, key('KeyW') - key('KeyS') - p.stick.y, dt * 2.18);
+      distance = Math.hypot(x - pose.x, z - pose.z);
+      travel.current += distance;
+      if (travel.current > 0.69) { travel.current = 0; onStep(); }
+      animating.current = true;
+      invalidate();
+    }
+    const goal = seat ? seats[seat] : pose;
+    const aspect = size.width / size.height;
+    const fov = seat ? Math.min(115, Math.max(52, MathUtils.radToDeg(2 * Math.atan(0.61 / aspect))))
+      : aspect < 1 ? 72 : 56;
+    const blend = reduced.matches || !p.ready ? 1 : 1 - Math.exp(-dt * 15);
+    p.ready = true;
+    const yaw = camera.rotation.y;
+    const next = yaw + Math.atan2(Math.sin(goal.yaw - yaw), Math.cos(goal.yaw - yaw));
+    const mix = (a, b) => {
+      if (Math.abs(a - b) < 0.00075) return b;
+      if (blend !== 1) { animating.current = true; invalidate(); }
+      return MathUtils.lerp(a, b, blend);
+    };
+    camera.rotation.set(mix(camera.rotation.x, goal.pitch), mix(yaw, next), 0, 'YXZ');
+    camera.position.set(mix(camera.position.x, goal.x), mix(camera.position.y, goal.y ?? 1.53), mix(camera.position.z, goal.z));
+    camera.fov = mix(camera.fov, fov);
+    camera.zoom = mix(camera.zoom, seat ? 1 : p.zoom);
+    if (p.zoomLabel && p.zoomLabel.dataset.zoom !== String(p.zoom)) {
+      p.zoomLabel.dataset.zoom = p.zoom;
+      p.zoomLabel.hidden = p.zoom === 1;
+      p.zoomLabel.textContent = Number(p.zoom.toFixed(1)) + '×';
+    }
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    projectLaptop(p.screen, camera, size, seat || paused);
+    if (p.screen) p.screen.dataset.blocked = String(!!carried);
+    p.highlight?.();
+
+    const targets = new Map();
+    const aimed = !paused && !seat && p.sites.length ? p.peek() : null;
+    const fit = aimed?.fit;
+    if (preview.current) preview.current.visible = false;
+    for (const obj of [carried, other]) {
+      if (!obj || seat) continue;
+      const { pose: hand, footprint, depthScale } = p.sample(obj, obj === other);
+      const aligning = obj === carried && fit?.aligned;
+      targets.set(obj.key, aligning ? approachFit(fit, hand.yaw, hand.q, p.shapes.get(obj.key)?.size) : hand);
+      if (!aligning && obj === carried && footprint && preview.current && !p.strokeTarget) {
+        preview.current.visible = true;
+        preview.current.position.copy(footprint);
+        preview.current.rotation.y = footprint.yaw;
+        preview.current.scale.z = depthScale;
+      }
+    }
+    physics.slideDoor(dt, pose, p.tour?.people ?? []);
+    p.tour?.carry(targets);
+    const moving = physics.step(dt, targets, onLand);
+    if (moving || wasMoving.current) physics.render(p.nodes);
+    const painting = carried?.type === 'brush' && !seat && !paused;
+    const brush = painting && p.nodes.get(carried.key);
+    if (brush) {
+      if (!moving && !wasMoving.current) brush.position.copy(physics.pose(carried));
+      clearBrushAim(brush, carried.size, camera, p.mouse, size.width);
+    }
+    if (p.reticle) {
+      p.reticle.style.transform = painting
+        ? 'translate3d(' + p.mouse.x * size.width / 2 + 'px,' + -p.mouse.y * size.height / 2 + 'px,0)' : '';
+    }
+    hands.group.visible = !seat && !paused;
+    if (hands.group.visible && hands.update(camera, p, carried, other, distance, dt, reduced.matches)) {
+      animating.current = true;
+      invalidate();
+    }
+    const now = performance.now();
+    if ((moving && now - lastShadow.current >= 50) || (!moving && wasMoving.current)) {
+      gl.shadowMap.needsUpdate = true;
+      lastShadow.current = now;
+    }
+    if (moving) { animating.current = true; invalidate(); }
+    if ((!moving && wasMoving.current) || performance.now() - lastSave.current > 1200) {
+      onRest(physics.changes(true));
+      lastSave.current = performance.now();
+    }
+    wasMoving.current = moving;
+    const hit = seat || paused ? null : p.strokeTarget ?? aimed ?? p.peek?.();
+    if (p.marker) {
+      const point = hit?.fit?.point.clone().project(camera);
+      p.marker.hidden = !point || Math.abs(point.x) > 1 || Math.abs(point.y) > 1;
+      if (point) {
+        p.marker.style.left = (1 + point.x) * 50 + '%';
+        p.marker.style.top = (1 - point.y) * 50 + '%';
+        p.marker.dataset.ready = String(hit.fit.ready);
+      }
+    }
+    const anchor = p.prompt;
+    const focus = hit?.slot && isCutter(carried) ? hit.object : carried ?? hit?.object ?? other;
+    if (anchor && focus) {
+      anchor.dataset.placed = 'true';
+      const pos = physics.pose(focus);
+      const onTable = !carried && !focus.rack && !focus.shelf && (focus.type === 'box' || focus.type === 'model');
+      if (painting) {
+        // The grip can be completely outside the magnified view.
+        anchor.dataset.side = 'edge';
+        anchor.style.transform = 'translate3d(calc(50vw - 50%), 10px, 0)';
+      } else {
+        placePrompt(anchor, size, camera, pos, p.shapes.get(focus.key)?.size ?? focus.size,
+          isCutter(carried) ? hit?.slot : null, onTable, p.bubble);
+      }
+    }
+    if (!sameHit(target.current, hit)) { target.current = hit; onTarget(hit); }
+    gl.domElement.style.cursor = painting ? 'none' : carried ? 'crosshair'
+      : hit?.object || hit?.control || hit?.kind === 'photo' ? 'pointer' : 'grab';
+  });
+  return <primitive object={hands.group} />;
+}
+
+export function createInput() {
+  return { pose: { ...spawn }, mouse: new Vector2(), held: new Set(), stick: new Vector2(),
+    reach: 1.18, zoom: 1, turns: new Map(), nodes: new Map(), shapes: new Map(), sites: [] };
+}

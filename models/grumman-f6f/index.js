@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -7,7 +8,8 @@ export default {
   name: 'Grumman F6F-5 Hellcat',
   description: 'Build the cockpit and twin rows of radial engine cylinders. Fit the three propeller blades, join the wing panels and add six individual missiles beneath the wings.',
   cover,
-  coverAspect: 800 / 523,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

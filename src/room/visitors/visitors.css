@@ -1,0 +1,37 @@
+.visitor-bubble {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  max-width: min(70vw, 265px);
+  padding: 8px 15px 10px;
+  border: 2px solid #1b1d22;
+  border-radius: 14px;
+  background: #fffdf6;
+  color: #171922;
+  box-shadow: 0 3px 0 #16182055;
+  font-size: clamp(20px, 1.8vw, 26px);
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform-origin: var(--tip) 100%;
+}
+.visitor-bubble::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  bottom: -8px;
+  left: calc(var(--tip) - 9px);
+  transform: rotate(45deg);
+  background: inherit;
+  border: solid #1b1d22;
+  border-width: 0 2px 2px 0;
+  box-shadow: 2px 2px 0 #16182055;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .visitor-bubble { animation: speak 170ms ease-out; }
+  @keyframes speak {
+    from { scale: 0.78; opacity: 0; }
+    72% { scale: 1.045; }
+  }
+}

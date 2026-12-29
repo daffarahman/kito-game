@@ -1,5 +1,5 @@
 import { DataTexture, DataUtils, DoubleSide, EquirectangularReflectionMapping, HalfFloatType,
-  LinearFilter, RGBAFormat } from 'three';
+  LinearFilter, Material, RGBAFormat } from 'three';
 import { FINISHES } from './finishes.js';
 
 // A small linear HDR panorama with ceiling diffusers, a dark horizon and a
@@ -47,8 +47,6 @@ function shadeGlass(shader) {
   `);
 }
 
-function standardShading() {}
-
 export function materialProps({ color, finish, gloss, opacity }) {
   const { rough, metal, coat } = FINISHES[finish];
   const roughness = rough[0] + (rough[1] - rough[0]) * gloss / 100;
@@ -60,6 +58,6 @@ export function materialProps({ color, finish, gloss, opacity }) {
     ior: glass ? 1.52 : finish === 'rubber' ? 1.39 : 1.47,
     specularIntensity: finish === 'matte' ? 0.35 : finish === 'rubber' ? 0.52 : 1,
     transparent: opacity < 1, opacity, depthWrite: opacity >= 1,
-    forceSinglePass: glass, onBeforeCompile: glass ? shadeGlass : standardShading,
+    forceSinglePass: glass, onBeforeCompile: glass ? shadeGlass : Material.prototype.onBeforeCompile,
   };
 }

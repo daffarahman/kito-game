@@ -1,8 +1,9 @@
 import {
   AmbientLight, Box2, Color, DirectionalLight, DoubleSide, EdgesGeometry,
   LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, OrthographicCamera,
-  Scene, SRGBColorSpace, Triangle, Vector2, Vector3, WebGLRenderTarget,
+  Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget,
 } from 'three';
+import { attachmentPoint } from './attachment.js';
 
 const WIDTH = 512;
 const HEIGHT = 608;
@@ -17,28 +18,6 @@ function projectedBounds(mesh, camera) {
     box.expandByPoint(point);
   }
   return box;
-}
-
-// Aim at the supporting surface. A wing's own pivot, for example, is out in empty space.
-function attachmentPoint(center, supports) {
-  const result = center.clone();
-  const triangle = new Triangle();
-  const point = new Vector3();
-  let closest = Infinity;
-  for (const { geometry, position } of supports) {
-    const local = center.clone().sub(position);
-    const { index, attributes } = geometry;
-    for (let i = 0; i < index.count; i += 3) {
-      triangle.setFromAttributeAndIndices(attributes.position, index.getX(i), index.getX(i + 1), index.getX(i + 2));
-      triangle.closestPointToPoint(local, point);
-      const distance = point.distanceToSquared(local);
-      if (distance < closest) {
-        closest = distance;
-        result.copy(point).add(position);
-      }
-    }
-  }
-  return result;
 }
 
 function separatePiece(body, piece, destination, camera) {

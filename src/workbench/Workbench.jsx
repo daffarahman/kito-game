@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Camera, ChevronDown, LampDesk, LibraryBig, Paintbrush, Scan, Sticker, Vibrate, Wrench } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import { zoomKey } from '../render/zoom.js';
+import { Panel } from '../room/Library.jsx';
 import Workbench3D from './Workbench3D.jsx';
-import ManualBook, { ManualCover } from './ManualBook.jsx';
+import ManualBook from './ManualBook.jsx';
 import PartsTray from './PartsTray.jsx';
 import { HistoryButtons, PartActions, PartDialog } from './PartActions.jsx';
 import { createHistory, editHistory } from './history.js';
@@ -9,66 +11,23 @@ import { createTrays } from '../../models/trays.js';
 import useWorkbenchPlace from './useWorkbenchPlace.js';
 import ColorPalette from './ColorPalette.jsx';
 import PaintStation from './PaintStation.jsx';
-import { coating, paintPart, partPaint } from './finishes.js';
+import { paintPart } from './finishes.js';
 import DecalTools from './DecalTools.jsx';
 import DecalControls from './DecalControls.jsx';
-import IconButton from '../ui/IconButton.jsx';
-import { EMPTY_KIT, PRIMER, WHITE, detachParts, missingParts, nextPart, removalGroup } from './kit.js';
+import { EMPTY_KIT, WHITE, detachParts, installPart, missingParts, nextPart, readProgress, removalGroup } from './kit.js';
 import { readStickerText } from './decals.js';
 import { restoreDecals } from './restoreDecals.js';
 import BackButton from '../ui/BackButton.jsx';
-import partSnap from '../assets/part-snap.wav';
+import partSnap from '../assets/sounds/part-snap.wav';
 import usePhotoCamera from './usePhotoCamera.js';
 import './workbench.css';
 
-const MODES = [
-  { id: 'build', label: 'Build', Icon: Wrench },
-  { id: 'paint', label: 'Paint', Icon: Paintbrush },
-  { id: 'stickers', label: 'Stickers', Icon: Sticker },
-  { id: 'photo', label: 'Photo', Icon: Camera },
-];
-
-function DisassembleIcon({ size, ...props }) {
-  return (
-    <svg {...props} width={size} height={size} viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m10.4 9.8-.7-.7a3.9 3.9 0 0 0-5.5 5.5l2 2m2.3 2 1.3 1.3a3.9 3.9 0 0 0 5.5-5.5l-.9-.9" strokeWidth="3" />
-      <path d="m12.1 7.2-1-2.9m2.2 5 .9-4.1 2.2 2.8 3.3-1.4-1.2 3.4 3.2 1.4-4.5 1.2" strokeWidth="1.2" />
-    </svg>
-  );
-}
-
-function ModeMenu({ menuRef, onMode }) {
-  return (
-    <nav ref={menuRef} className="mode-menu" aria-label="Workbench modes">
-      {MODES.map(({ id, label, Icon }) => (
-        <IconButton key={id} className="mode-button" icon={Icon} label={label} showLabel
-          data-mode={id} onClick={() => onMode(id)} />
-      ))}
-    </nav>
-  );
-}
-
-function Progress({ item, count, status }) {
-  const { model, name, number } = item;
-  const percentage = Math.round(count * 100 / model.partIds.length);
-  return (
-    <header className="build-head">
-      <h1>{name || model.name}{number > 1 && ' · #' + number}</h1>
-      <div className="progress">
-        <progress aria-label="Parts fitted" aria-valuetext={`${percentage}%`} value={count} max={model.partIds.length} />
-        <span aria-hidden="true">{percentage}%</span>
-      </div>
-      {status && <p className="model-status" role="status">{status}</p>}
-    </header>
-  );
-}
-
-function CameraSource({ choice, setChoice, devices, showFacing }) {
+function CameraSource({ choice, setChoice, devices, showFacing, supported }) {
   return (
     <div className="camera-source-control">
       <select className="camera-source" aria-label="Camera source" value={choice} onChange={(event) => setChoice(event.target.value)}>
-        <option value="default">Default camera</option>
+        <option value="desk">Photo desk</option>
+        {supported && <option value="default">Default camera</option>}
         {showFacing && <>
           <option value="front">Front camera</option>
           <option value="back">Back camera</option>
@@ -85,7 +44,8 @@ function CameraSource({ choice, setChoice, devices, showFacing }) {
   );
 }
 
-export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, onSaveColor, savedPaints, onSavePaint, onBack, viewModel, opening }) {
+export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor, paintKit, onPaints,
+  onBack, onCarry, entryMode, onStation, onTray, room, muted, requireCut, graphics }) {
   const { model } = item;
   const [history, dispatch] = useReducer(editHistory, item.kit, createHistory);
   const { kit } = history;
@@ -100,10 +60,11 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
   });
   const { trays, codes } = useMemo(() => createTrays(model), [model]);
   const { mode, setMode, spread, setSpread, tray, setTray, resetPlace, revision, getPlace,
-    initialView, saveView, getScroll, saveScroll } = useWorkbenchPlace(model, trays, viewModel);
+    initialView, saveView, getScroll, saveScroll } = useWorkbenchPlace(model, trays, entryMode);
+  useLayoutEffect(() => onStation(mode), [onStation, mode]);
+  useLayoutEffect(() => onTray(tray), [onTray, tray]);
   const [selected, setSelected] = useState(null);
-  const [brush, setBrush] = useState({ color: PRIMER, ...coating(), opacity: 1 });
-  const [sampling, setSampling] = useState(false);
+  const [brush, setBrush] = useState(null);
   const [decalShape, setDecalShape] = useState('square');
   const [decalColor, setDecalColor] = useState(WHITE);
   const [decalText, setDecalText] = useState('');
@@ -114,9 +75,7 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
   const [error, setError] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [photoError, setPhotoError] = useState('');
-  const menuRef = useRef(null);
   const backRef = useRef(null);
-  const lastMode = useRef(mode === 'menu' ? 'build' : mode);
   const returnedPart = useRef(null);
   const interaction = useRef();
   const decalControls = useRef(null);
@@ -126,13 +85,6 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
   const reduced = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches).current;
 
   useEffect(() => { onSaveBuild(item.id, model, kit); }, [item.id, model, kit, onSaveBuild]);
-  useLayoutEffect(() => {
-    if (opening) return;
-    const focus = mode === 'menu'
-      ? menuRef.current?.querySelector(`[data-mode="${lastMode.current}"]`)
-      : backRef.current;
-    focus?.focus({ preventScroll: true });
-  }, [mode, opening]);
   const renderError = useCallback(() => setError(true), []);
   const partsReady = useCallback((meshes, renderer) => {
     setAssets({ thumbnails: {}, meshes, renderer });
@@ -144,47 +96,49 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
   const decalsActive = mode === 'stickers';
   const photoActive = mode === 'photo';
   const photoCamera = usePhotoCamera(photoActive);
+  const deskPhoto = photoActive && photoCamera.choice === 'desk';
   const assemblySelection = building ? selected : null;
   const unfitted = assemblySelection && !kit.fitted.includes(assemblySelection);
-  const fitTarget = unfitted && !missingParts(model, selected, kit.fitted).length ? selected : null;
-  const keyboardTarget = building && !selected ? nextPart(model, kit.fitted) : fitTarget;
+  const readyToFit = id => !requireCut || kit.cut?.includes(id);
+  const fitTarget = unfitted && readyToFit(selected) && !missingParts(model, selected, kit.fitted).length ? selected : null;
+  const candidate = building && !selected ? nextPart(model, kit.fitted) : fitTarget;
+  const keyboardTarget = readyToFit(candidate) ? candidate : null;
+  const uncut = unfitted && !readyToFit(selected) ? selected : candidate && !keyboardTarget ? candidate : null;
   const removal = assemblySelection && !unfitted ? removalGroup(model, kit.fitted, selected) : [];
   const visibleDecals = useMemo(() => kit.decals.filter(({ partId }) => kit.fitted.includes(partId)), [kit.decals, kit.fitted]);
   const selectedDecal = kit.decals.find((decal) => decal.id === selectedDecalId);
-  const canDisassemble = mode === 'menu' && (kit.fitted.length > 0 || kit.decals.length > 0 || Object.keys(kit.paint).length > 0);
+  const canDisassemble = building && (kit.fitted.length > 0 || kit.decals.length > 0 || Object.keys(kit.paint).length > 0);
   const ready = assets !== null;
-  const complete = kit.fitted.length === model.partIds.length;
+  const complete = readProgress(model, kit).completed;
 
   function selectPart(id) {
     setSelected(id);
-    setHint(false);
+    setHint(!!id && !kit.fitted.includes(id));
     if (id) setDrawer('compact');
   }
 
   function pick(id) {
     if (building) selectPart(id);
-    if (painting && sampling) {
-      setBrush(partPaint(id, model.parts[id], kit));
-      setSampling(false);
-    } else if (painting) {
+    if (painting && brush?.color) {
       setKit((previous) => paintPart(previous, model, id, brush));
     }
   }
 
   function fit(id, from = null) {
-    if (kit.fitted.includes(id) || missingParts(model, id, kit.fitted).length) return;
-    setKit((previous) => previous.fitted.includes(id) ? previous : { ...previous, fitted: [...previous.fitted, id] });
+    if (!readyToFit(id) || kit.fitted.includes(id) || missingParts(model, id, kit.fitted).length) return;
+    setKit((previous) => installPart(model, previous, id));
     setLastFit({ id, from });
     selectPart(null);
 
     const sound = snapAudio.current;
     sound.currentTime = 0;
-    sound.play().catch(() => {});
+    if (!muted) sound.play().catch(() => {});
     if (vibrate) navigator.vibrate?.(12);
   }
 
   function start(event, id) {
     if (!event.isPrimary || event.button !== 0) return;
+    if (!readyToFit(id)) { selectPart(id); return; }
     press.current = {
       id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false,
       touch: event.pointerType === 'touch', horizontal: getComputedStyle(event.currentTarget).touchAction === 'pan-x',
@@ -236,9 +190,7 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
 
   function changeMode(next) {
     if (press.current) cancel(press.current);
-    if (next !== 'menu') lastMode.current = next;
     setMode(next);
-    setSampling(false);
     selectPart(null);
     setDrawer('compact');
     setSelectedDecalId(null);
@@ -316,8 +268,20 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
   }
 
   function keyDown(event) {
-    if (opening || dialog || event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
-    if (event.key === 'Escape') { selectPart(null); setSampling(false); }
+    if (dialog || event.defaultPrevented || event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
+    const factor = zoomKey(event);
+    if (factor !== undefined) {
+      event.preventDefault();
+      if (factor) interaction.current?.zoom(factor);
+      else interaction.current?.reset();
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (selected || selectedDecal) {
+        selectPart(null);
+        selectDecal(null);
+      } else onBack();
+    }
     if (!(event.ctrlKey || event.metaKey) || event.altKey || photoActive) return;
     const key = event.key.toLowerCase();
     if (key !== 'z' && key !== 'y') return;
@@ -337,14 +301,24 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
 
   useLayoutEffect(() => {
     if (!returnedPart.current) return;
-    const slot = backRef.current.parentElement.querySelector(`[data-part="${CSS.escape(returnedPart.current)}"]`);
+    const slot = backRef.current.closest('.workshop').querySelector(`[data-part="${CSS.escape(returnedPart.current)}"]`);
     slot?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     returnedPart.current = null;
   }, [kit.fitted]);
 
+  function pickTool(x, y) {
+    if (!(building || painting)) return false;
+    const tool = room.current.toolAt?.(x, y);
+    if (!tool) return false;
+    if (painting) {
+      if (brush) setBrush(tool);
+    } else changeTray(tool);
+    return true;
+  }
+
   // Window listeners and the separate 3D renderer need the latest workbench state.
   useLayoutEffect(() => {
-    actions.current = { move, end, cancel, keyDown, fitTarget, fit, pick, decalsActive, decals: visibleDecals, selectDecal, placeDecal, updateDecal };
+    actions.current = { move, end, cancel, keyDown, fitTarget, fit, pick, pickTool, decalsActive, decals: visibleDecals, selectDecal, placeDecal, updateDecal };
   });
   useEffect(() => {
     const movePointer = (event) => actions.current.move(event);
@@ -380,7 +354,7 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
     setPhotoError('');
     try {
       const video = photoCamera.live ? photoCamera.videoRef.current : null;
-      const photo = await interaction.current?.capture(video, photoCamera.mirrored);
+      const photo = await interaction.current?.capture(video, photoCamera.mirrored, deskPhoto && room.current.capture?.());
       if (!photo) throw new Error('The renderer returned no photo');
       const url = URL.createObjectURL(photo);
       const link = document.createElement('a');
@@ -406,19 +380,22 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
   ].filter(Boolean).join(' '));
 
   return (
-    <main className="workshop" inert={opening} aria-label={model.name} data-mode={mode} data-drawer={drawer}>
-      {!photoActive && <HistoryButtons history={history} onStep={stepHistory} />}
-      <aside className="rail" aria-label={MODES.find(({ id }) => id === mode)?.label ?? 'Tools'}>
-        <BackButton ref={backRef} onClick={mode === 'menu' ? onBack : () => changeMode('menu')} />
-        {mode === 'menu' && <ModeMenu menuRef={menuRef} onMode={changeMode} />}
-        {building && <PartsTray key={revision} model={model} trays={trays} codes={codes} active={tray} onTray={changeTray}
+    <main className="workshop" aria-label={model.name} data-mode={mode} data-drawer={drawer}>
+      <nav className="station-bar hud-text" aria-label="Station controls">
+        <BackButton ref={backRef} label="Stand up" onClick={onBack} />
+        {!photoActive && <button onClick={() => setDialog('tools')}>Tools</button>}
+        {(painting || decalsActive) && <button onClick={() => changeMode(painting ? 'stickers' : 'paint')}>
+          {painting ? 'Stickers' : 'Paint'}
+        </button>}
+        {!photoActive && <HistoryButtons history={history} onStep={stepHistory} />}
+      </nav>
+      {building && <aside className="rail">
+        <PartsTray key={revision} model={model} trays={trays} codes={codes} active={tray} onTray={changeTray}
           drawer={drawer} onDrawer={setDrawer}
           getScroll={getScroll} saveScroll={saveScroll} kit={kit} selected={assemblySelection}
-          assets={assets} dragId={dragId} pick={pick} start={start} />}
-      </aside>
-      {painting && <PaintStation brush={brush} renderer={assets?.renderer} sampling={sampling}
-        onSample={() => setSampling(!sampling)} onBrush={(paint) => { setBrush(paint); setSampling(false); }}
-        savedColors={savedColors} savedPaints={savedPaints} onSave={onSavePaint} />}
+          assets={assets} dragId={dragId} pick={pick} start={start} />
+      </aside>}
+      {painting && <PaintStation brush={brush} onBrush={setBrush} kit={paintKit} onPaints={onPaints} />}
       {decalsActive && <ColorPalette label="Sticker" color={decalColor}
         savedColors={savedColors} onColor={changeDecalColor} onSave={() => onSaveColor(decalColor)} />}
       {decalsActive && <div className="sticker-tools">
@@ -429,54 +406,51 @@ export default function Workbench({ item, onSaveBuild, onDisplay, savedColors, o
         {photoActive && <video ref={photoCamera.videoRef} className="photo-feed" autoPlay playsInline muted aria-hidden="true"
           data-live={photoCamera.live} data-mirrored={photoCamera.mirrored} />}
         <div className="canvas" aria-label={photoActive ? 'Camera view' : '3D assembly area'}>
-          <Workbench3D model={model} mode={mode} liveCamera={photoCamera.live} kit={kit} selected={assemblySelection} fitTarget={fitTarget} dragId={dragId}
+          <Workbench3D graphics={graphics} model={model} mode={mode} liveCamera={photoCamera.live || deskPhoto} kit={kit} selected={assemblySelection} fitTarget={fitTarget} dragId={dragId}
             hint={hint} visibleDecals={visibleDecals}
             initialView={initialView} saveView={saveView}
             lastFit={lastFit} reduced={reduced} selectedDecalId={decalsActive ? selectedDecalId : null}
             actions={actions} interaction={interaction} decalControls={decalControls}
-            opening={opening} onReady={partsReady} onError={renderError} />
+            onReady={partsReady} onError={renderError} />
         </div>
         {photoActive ? (
           <>
-            <div className="viewfinder" aria-hidden="true"><i /><i /><i /><i /></div>
-            {photoCamera.supported && <CameraSource {...photoCamera} />}
+            <CameraSource {...photoCamera} />
             <button className="shutter" type="button" aria-label="Take and download photo" title="Take and download photo"
               disabled={!ready || error || !kit.fitted.length || photoCamera.opening} aria-disabled={capturing}
               onClick={capturing ? undefined : takePhoto} />
             {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
           </>
-        ) : <Progress item={item} count={kit.fitted.length} status={!opening && modelStatus} />}
-        {building && !error && (ready
-          ? <ManualBook model={model} codes={codes} assets={assets} spread={spread}
-            onSpreadChange={setSpread} reduced={reduced} />
-          : <ManualCover model={model} />)}
+        ) : modelStatus && <p className="model-status hud-text" role="status">{modelStatus}</p>}
+        {building && ready && !error && <ManualBook model={model} codes={codes} assets={assets}
+          spread={spread} onSpreadChange={setSpread} reduced={reduced} />}
         {assemblySelection && !dragId && ready && <PartActions model={model} codes={codes} kit={kit} id={selected}
           hint={hint} toggleHint={() => setHint(!hint)} onInspect={() => setDialog('inspect')}
           onRemove={() => removal.length > 1 ? setDialog('remove') : removeSelected()} onClose={() => selectPart(null)} />}
         {decalsActive && selectedDecal && <DecalControls key={selectedDecal.id} ref={decalControls}
           decal={selectedDecal} interaction={interaction} onUpdate={updateDecal} onRemove={removeDecal} />}
-        {(keyboardTarget || mode === 'menu' || (building && complete && !selected)) && <div className="stage-actions">
-          {building && complete && <button className="display-build" type="button" onClick={onDisplay}>
-            <LampDesk aria-hidden="true" size={18} /> View on shelf
-          </button>}
+        {uncut && <div className="stage-actions hud-text">
+          <button onClick={onBack}>Stand up to cut {codes[uncut]} from its sprue</button>
+        </div>}
+        {(keyboardTarget || (building && complete && !selected)) && <div className="stage-actions hud-text">
+          {building && complete && <button type="button" onClick={onCarry}>Carry model</button>}
           {keyboardTarget && <button className="keyboard-fit" type="button" onClick={() => fit(keyboardTarget)}>
             Fit {model.parts[keyboardTarget].name.toLowerCase()}
           </button>}
-          {mode === 'menu' && <IconButton icon={LibraryBig} label="My Collections" showLabel onClick={onDisplay} />}
-          {mode === 'menu' && <IconButton icon={Scan} label="Reset View" showLabel
-            onClick={() => interaction.current?.reset()} />}
-          {mode === 'menu' && navigator.vibrate && <IconButton icon={Vibrate} label="Vibration" showLabel
-            aria-pressed={vibrate} onClick={() => {
-              setVibrate(!vibrate);
-              try { localStorage.setItem('kito:vibrate', String(!vibrate)); } catch { /* Session only. */ }
-              if (!vibrate) navigator.vibrate(12);
-            }} />}
-          {canDisassemble && <IconButton icon={DisassembleIcon} label="Disassemble" showLabel onClick={() => setDialog('disassemble')}
-            title="Return all parts to the tray and clear paint and stickers" />}
         </div>}
         <audio ref={snapAudio} src={partSnap} preload="auto" hidden />
       </div>
-      {dialog && <PartDialog type={dialog} model={model} codes={codes} kit={kit} id={selected} assets={assets}
+      {dialog === 'tools' ? <Panel title={item.name || model.name} close={() => setDialog(null)}>
+        <p>{kit.fitted.length} / {model.partIds.length} parts fitted</p>
+        <p>Scroll over a detail or pinch to zoom. Right-drag or slide two fingers to pan.</p>
+        <button className="room-button" onClick={() => { interaction.current?.reset(); setDialog(null); }}>Reset view</button>
+        {navigator.vibrate && <button className="room-button" aria-pressed={vibrate} onClick={() => {
+          setVibrate(!vibrate);
+          try { localStorage.setItem('kito:vibrate', String(!vibrate)); } catch { /* Session only. */ }
+          if (!vibrate) navigator.vibrate(12);
+        }}>Vibration <span>{vibrate ? 'On' : 'Off'}</span></button>}
+        {canDisassemble && <button className="room-button" onClick={() => setDialog('disassemble')}>Disassemble</button>}
+      </Panel> : dialog && <PartDialog type={dialog} model={model} codes={codes} kit={kit} id={selected} assets={assets}
         removal={removal} onClose={() => setDialog(null)} onConfirm={dialog === 'disassemble' ? disassemble : removeSelected} />}
     </main>
   );

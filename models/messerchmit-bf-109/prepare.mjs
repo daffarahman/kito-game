@@ -1,7 +1,7 @@
 import { Box3, Matrix3, Matrix4, Plane, Quaternion, Vector3 } from 'three';
-import { cap, islands, readGlb, split, writeKit } from '../prepare-utils.mjs';
+import { cap, islands, readGlb, split, writeKit } from '../../scripts/models/geometry.mjs';
 
-const { doc, accessor } = await readGlb(new URL('./messershmit_bf-109.glb', import.meta.url));
+const { doc, accessor } = await readGlb(new URL('./source.glb', import.meta.url));
 const parts = new Map();
 const world = [];
 const centerline = new Plane(new Vector3(0, 1, 0));

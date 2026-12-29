@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -7,7 +8,8 @@ export default {
   name: 'Space Shuttle & Nasa Transport',
   description: 'Build the Boeing 747 from its fuselage and cockpit windows to its flaps and 18 tyres. Mount the shuttle and fit its heat shields, payload bay doors and engines.',
   cover,
-  coverAspect: 699 / 411,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

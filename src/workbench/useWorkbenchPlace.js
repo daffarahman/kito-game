@@ -1,9 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { readPlace, savePlace } from './kit.js';
 
-export default function useWorkbenchPlace(model, trays, viewModel) {
+export default function useWorkbenchPlace(model, trays, entryMode) {
   const [initial] = useState(() => readPlace(model, trays));
-  const [mode, setMode] = useState(viewModel ? 'menu' : initial.mode);
+  const [mode, setMode] = useState(entryMode ?? initial.mode);
   const [spread, setSpread] = useState(initial.spread);
   const [tray, setTray] = useState(initial.tray);
   const [revision, setRevision] = useState(0);
@@ -30,9 +30,8 @@ export default function useWorkbenchPlace(model, trays, viewModel) {
   const getScroll = useCallback((letter) => latest.current.scroll[letter] ?? 0, []);
 
   useLayoutEffect(() => {
-    // Never restart the device camera on reload, or forget the tool when
-    // the player passes through the tools menu on their way home.
-    const tool = mode === 'photo' || mode === 'menu' ? latest.current.mode : mode;
+    // Never restart the device camera on reload.
+    const tool = mode === 'photo' ? latest.current.mode : mode;
     remember({ mode: tool, spread, tray });
   }, [mode, spread, tray, remember]);
 

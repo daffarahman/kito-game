@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -8,7 +9,8 @@ export default {
   name: 'Nissan Z Proto',
   description: 'Fit the two seats, black roof and silver roof rails. Build the rectangular grille and twin exhausts, then finish the hatch with the Fairlady Z script.',
   cover,
-  coverAspect: 949 / 534,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

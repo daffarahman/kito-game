@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Box3, Ray, Vector3 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadModel } from '../scripts/models/load.mjs';
 import { nextPart } from '../src/workbench/kit.js';
 import { createFitCheck } from '../src/workbench/placement.js';
 
 for (const slug of ['nissan-z-proto', 'nissan-skyline-r34-gtr']) {
   const { parts } = await import('../models/' + slug + '/parts.js');
-  const data = await readFile(new URL('../models/' + slug + '/kit.glb', import.meta.url));
-  const { scene } = await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '');
+  const { scene } = await loadModel(slug + '/kit.glb');
 
   test(slug + ' can be assembled in manual order with one mesh per part', () => {
     const model = { parts, partIds: Object.keys(parts) };

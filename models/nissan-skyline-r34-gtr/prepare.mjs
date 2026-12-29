@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { Box3 } from 'three';
-import { panels, prepareCar, select } from '../prepare-nissan.mjs';
-import { keyAt, split } from '../prepare-utils.mjs';
+import { panels, prepareCar, select } from '../../scripts/models/nissan.mjs';
+import { keyAt, split } from '../../scripts/models/geometry.mjs';
 import { parts } from './parts.js';
 
-const source = new URL('./nissan_skyline_r34_gt-r.glb', import.meta.url);
+const source = new URL('./source.glb', import.meta.url);
 const { groups, add, pair, corner, write } = await prepareCar(source, parts);
 const [paint, lenses, lamps, grilles, glass, indicators, nissan, trim, chrome, black,
   reflectors, rubber, alloys, badges, red] = groups;

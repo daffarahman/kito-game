@@ -4,6 +4,7 @@ import { copyKey, copyModel, labelKey, NAME_LIMIT, newCopy, orderKey, readCollec
 import { EMPTY_KIT, mergeColors, normalizeKit, normalizePaints, normalizePlace, readPlace,
   readSavedColors, readSavedPaints, SAVED_COLORS_KEY, SAVED_PAINTS_KEY, storageKey } from './workbench/kit.js';
 import { samePaint } from './workbench/finishes.js';
+import { paintInventory, paintKey, readPaintInventory } from './paintKits.js';
 
 // Compare against the normalized structure without depending on JSON key order.
 function same(a, b) {
@@ -26,12 +27,13 @@ function snapshot(collection) {
   return builds;
 }
 
-export function createSave({ collection, selectedId, order, savedColors, savedPaints }) {
+export function createSave({ collection, selectedId, order, savedColors, savedPaints, paints = readPaintInventory() }) {
   const ids = new Set(collection.map((item) => item.id));
   return {
     format: 'kito', version: 1, savedAt: Date.now(), selectedId,
     builds: snapshot(collection), order: [...new Set(order.filter((id) => ids.has(id)))],
     colors: mergeColors(savedColors), paints: normalizePaints(savedPaints),
+    paintKits: paints.owned, openKit: paints.active,
   };
 }
 
@@ -61,6 +63,10 @@ export function parseSave(text, models) {
   check(ids.has(file.selectedId) && Array.isArray(file.order) && file.order.every((id) => ids.has(id))
     && new Set(file.order).size === file.order.length);
   check(same(file.colors, mergeColors(file.colors)) && same(file.paints, normalizePaints(file.paints)));
+  if (file.paintKits !== undefined) {
+    const kits = paintInventory(file.paintKits, file.openKit);
+    check(same(kits.owned, file.paintKits) && kits.active === file.openKit);
+  }
   return file;
 }
 
@@ -119,6 +125,10 @@ export function importSave({ file, local, changes, conflicts }, models, keepBoth
     if (!paints.some((p) => samePaint(p, paint))) paints.push(paint);
   }
   const selected = remap.get(file.selectedId) ?? file.selectedId;
+  if (file.paintKits) {
+    const kits = paintInventory([...readPaintInventory().owned, ...file.paintKits], file.openKit);
+    writes.push([paintKey, JSON.stringify(kits)]);
+  }
   writes.push([orderKey, JSON.stringify([...order])], [SAVED_COLORS_KEY, JSON.stringify(colors)],
     [SAVED_PAINTS_KEY, JSON.stringify(paints)], [selectionKey, selected.split('.')[0]], [copyKey, selected]);
   writeAll(writes);

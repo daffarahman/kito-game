@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { loadModel } from '../scripts/models/load.mjs';
 import { createServer } from 'vite';
 import { createTrays } from '../models/trays.js';
-import { detachParts, EMPTY_KIT, readKit, readPlace, readProgress, readSavedPaints, removalGroup,
+import { detachParts, EMPTY_KIT, nextPart, readKit, readPlace, readProgress, readSavedPaints, removalGroup,
   SAVED_PAINTS_KEY, saveKit, savePaints, savePlace } from '../src/workbench/kit.js';
 import { coating, FINISHES, paintPart, partPaint, validCoating } from '../src/workbench/finishes.js';
 import { createHistory, editHistory } from '../src/workbench/history.js';
@@ -10,13 +11,48 @@ import { listenForTaps } from '../src/workbench/taps.js';
 import { buildUrl, displayArea, moveBuild, newCopy, readCollection, readSelection,
   readShelfOrder, rememberSelection, roomUrl, saveCopy, saveShelfOrder, shelfPage, shelves } from '../src/collection.js';
 import { createSave, importSave, parseSave, previewSave } from '../src/saves.js';
+import { paintInventory, paintKey, paintKits, readPaintInventory } from '../src/paintKits.js';
 
 // Load the real catalog, including its image and geometry URL imports.
 const vite = await createServer({ server: { middlewareMode: true, watch: null },
   appType: 'custom', optimizeDeps: { noDiscovery: true } });
 const { models, findModel } = await vite.ssrLoadModule('/models/index.js').finally(() => vite.close());
 
+test('shop miniatures retain every kit, its vertex colours and the original credits', async () => {
+  const { scene, parser } = await loadModel('showcase.glb');
+  assert.equal(scene.children.length, models.length);
+  for (const model of models) {
+    const mesh = scene.getObjectByName(model.slug);
+    assert.ok(mesh?.geometry.index.count > 0, model.slug);
+    assert.equal(mesh.geometry.attributes.color.count, mesh.geometry.attributes.position.count);
+    assert.deepEqual(parser.json.asset.extras[model.slug], model.credit);
+  }
+});
+
 for (const model of models) {
+  test(model.slug + ' can go from a boxed kit to a complete exhibit with all meshes present', async () => {
+    const { scene, parser } = await loadModel(model.slug + '/kit.glb');
+    assert.ok(parser.json.extensionsRequired.includes('EXT_meshopt_compression'));
+    assert.equal(scene.children.length, model.partIds.length);
+    assert.equal(model.cover, '/models/' + model.slug + '/cover.webp');
+    assert.equal(model.trays, '/models/' + model.slug + '/trays.webp');
+    const kit = { fitted: [] };
+    const entry = { model, kit };
+    assert.equal(displayArea(entry), 'shelf');
+    for (const id of model.partIds) {
+      assert.equal(nextPart(model, kit.fitted), id);
+      const mesh = scene.getObjectByName(id);
+      assert.ok(mesh?.geometry.attributes.position.count, 'Missing mesh ' + id);
+      const { position, normal } = mesh.geometry.attributes;
+      assert.equal(position.count, normal.count);
+      assert.ok(normal.normalized);
+      assert.ok(Math.abs(Math.hypot(normal.getX(0), normal.getY(0), normal.getZ(0)) - 1) < 0.001);
+      kit.fitted.push(id);
+      assert.equal(displayArea(entry), kit.fitted.length === model.partIds.length ? 'display' : 'bench');
+    }
+    assert.equal(nextPart(model, kit.fitted), undefined);
+  });
+
   test(model.slug + ' assigns every part exactly one tray slot in assembly order', () => {
     const { trays, codes } = createTrays(model);
     assert.ok(trays.length > 1 && trays.every(({ ids }) => ids.length > 0));
@@ -408,6 +444,31 @@ function portableSave(selectedId = skyline.slug) {
     savedColors: ['#012345'], savedPaints: readSavedPaints() });
   return parseSave(JSON.stringify(file), models);
 }
+
+test('every model takes every paint kit, including translucent washes', () => {
+  for (const model of models) {
+    const id = model.partIds[0];
+    for (const kit of paintKits) for (const { name, ...paint } of kit.jars) {
+      const painted = paintPart({ ...EMPTY_KIT, fitted: [id] }, model, id, paint);
+      assert.deepEqual(partPaint(id, model.parts[id], painted), paint, model.slug + ' / ' + name);
+    }
+  }
+});
+
+test('transfers combine owned paint kits, reject unknown kits and retain older saves', t => {
+  const storage = mockStorage(t);
+  storage.set(paintKey, JSON.stringify(paintInventory(['wash'], 'wash')));
+  const file = portableSave();
+  storage.set(paintKey, JSON.stringify(paintInventory(['metal'], 'metal')));
+  importSave(previewSave(file, models), models);
+  const merged = paintInventory(['wash', 'metal'], 'wash');
+  assert.deepEqual(readPaintInventory(), merged);
+  assert.throws(() => parseSave(JSON.stringify({ ...file, paintKits: ['unknown'] }), models));
+  delete file.paintKits;
+  delete file.openKit;
+  importSave(previewSave(parseSave(JSON.stringify(file), models), models), models);
+  assert.deepEqual(readPaintInventory(), merged);
+});
 
 test('portable collections restore copies, display order, finishes, stickers, palettes and manual positions', (t) => {
   const storage = mockStorage(t);

@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -8,7 +9,8 @@ export default {
   name: 'Nissan Skyline R34 GT-R',
   description: 'Assemble the wide arches, honeycomb grilles and four round tail lights. Mount the rear wing on the boot lid and fit the GT-R badges front and rear.',
   cover,
-  coverAspect: 1185 / 665,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

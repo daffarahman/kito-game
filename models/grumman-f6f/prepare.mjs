@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
-import { cap, islands, keyAt, readGlb, sceneMeshes, split, writeKit } from '../prepare-utils.mjs';
+import { cap, islands, keyAt, readGlb, sceneMeshes, split, writeKit } from '../../scripts/models/geometry.mjs';
 import { parts } from './parts.js';
 
-const { doc, accessor } = await readGlb(new URL('./f6f.glb', import.meta.url));
+const { doc, accessor } = await readGlb(new URL('./source.glb', import.meta.url));
 // Remove the viewer transforms. The aircraft is already Y-up, facing +Z.
 delete doc.nodes[0].matrix;
 delete doc.nodes[1].matrix;

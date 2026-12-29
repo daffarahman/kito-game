@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
-import { cap, islands, readGlb, sceneMeshes, split, writeKit } from '../prepare-utils.mjs';
+import { cap, islands, readGlb, sceneMeshes, split, writeKit } from '../../scripts/models/geometry.mjs';
 import { parts } from './parts.js';
 
 const input = new URL('./source.glb', import.meta.url);

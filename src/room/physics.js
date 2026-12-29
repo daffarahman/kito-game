@@ -1,0 +1,377 @@
+import { Euler, Quaternion, Vector3 } from 'three';
+import { halfRoom } from './navigation.js';
+import { door, enclosure, leafZ, nearDoor, shop } from './shop/layout.js';
+
+// The browser streams a separate WASM file alongside the artwork. Node's
+// test runner uses Rapier's self-contained build, which needs explicit init.
+let RAPIER, RigidBodyDesc, ColliderDesc;
+export const physicsReady = import('#rapier').then(async ({ default: engine }) => {
+  await engine.init?.();
+  RAPIER = engine;
+  ({ RigidBodyDesc, ColliderDesc } = engine);
+});
+export const dt = 1 / 120;
+const mass = { box: 0.48, lid: 0.09, manual: 0.065, part: 0.014, sprue: 0.085, model: 0.35, cutter: 0.17, paint: 0.09, brushes: 0.28,
+  stock: 0.42, paintPack: 0.46, sample: 0.24, catalog: 0.18, snack: 0.19, brush: 0.035 };
+const up = new Vector3(0, 1, 0);
+const zero = { x: 0, y: 0, z: 0 };
+// Visitors only intercept thrown props. They can't push a resting build,
+// catch a held tool, or steal the aim ray from a part behind them.
+const propGroup = 0x0001ffff, flyingGroup = 0x0002ffff, visitorGroup = 0x00040002;
+const quaternion = pose => pose.q ? new Quaternion(...pose.q) : new Quaternion().setFromAxisAngle(up, pose.yaw);
+const block = (w, h, d, x = 0, y = h / 2, z = 0) => ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z);
+
+function shapes(obj, shape) {
+  const [w, h, d] = shape?.size ?? obj.size;
+  // Leave a small margin beyond the solver's 1 mm penetration tolerance.
+  if (obj.type === 'part') return [block(w, h, d).setContactSkin(0.0018)];
+  if (shape?.components) return shape.components.map(({ size, position, rotation }) =>
+    block(...size, position.x, position.y, position.z).setRotation(rotation).setContactSkin(0.0018));
+  if (['paint', 'brushes', 'snack'].includes(obj.type)) return [ColliderDesc.cylinder(h / 2, w / 2).setTranslation(0, h / 2, 0)];
+  if (obj.open && !obj.inside) {
+    return [block(w, 0.01, d), ...[-1, 1].flatMap(s => [
+      block(0.01, h, d, s * w / 2), block(w, h, 0.01, 0, h / 2, s * d / 2),
+    ])];
+  }
+  if (obj.type === 'cutter') {
+    return [block(0.06, h, 0.135, 0, h / 2, -0.088), ...[-1, 1].map(s =>
+      block(0.034, h, 0.191, s * 0.038, h / 2, 0.065)
+        .setRotation(new Quaternion().setFromAxisAngle(up, s * 0.32)))];
+  }
+  return [block(w, h, d)];
+}
+
+function addRoom(world, solids) {
+  const fixed = world.createRigidBody(RigidBodyDesc.fixed());
+  const add = collider => world.createCollider(collider.setFriction(0.7).setRestitution(0.16), fixed);
+  const span = halfRoom * 2;
+  add(block(halfRoom + shop.right, 0.3, span, (shop.right - halfRoom) / 2, -0.15));
+  add(block(span, 0.3, span, 0, 5.75));
+  add(block(0.3, 6, span, -halfRoom - 0.15));
+  for (const dimensions of enclosure) add(block(...dimensions));
+  for (const s of [-1, 1]) {
+    add(block(span, 6, 0.3, 0, 3, s * (halfRoom + 0.15)));
+  }
+  for (const { width, height, depth, radius, position, rotation } of solids) {
+    const collider = radius ? ColliderDesc.cylinder(height / 2, radius) : block(width, height, depth);
+    collider.setTranslation(...position);
+    if (rotation) collider.setRotation(new Quaternion().setFromEuler(new Euler(...rotation)));
+    add(collider);
+  }
+}
+
+function poseOf(body) {
+  const { x, y, z } = body.translation();
+  const rot = new Quaternion().copy(body.rotation());
+  const yaw = new Euler().setFromQuaternion(rot, 'YXZ').y;
+  return { x, y, z, yaw, q: rot.toArray() };
+}
+
+function moved(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 0.003 ||
+    1 - Math.abs(quaternion(a).dot(quaternion(b))) > 0.0002;
+}
+
+// Pull the body toward the hand with bounded velocities. It stays dynamic so
+// it can push a stack, collide with the desk and be deflected by another body.
+function guide(body, goal, speed) {
+  const delta = new Vector3().copy(goal).sub(body.translation());
+  const rotation = quaternion(goal).multiply(new Quaternion().copy(body.rotation()).invert());
+  const angular = new Vector3(rotation.x, rotation.y, rotation.z).multiplyScalar(rotation.w < 0 ? -38 : 38);
+  if (delta.lengthSq() < 0.000002 && angular.lengthSq() < 0.002) {
+    body.setLinvel(zero, false);
+    body.setAngvel(zero, false);
+    return false;
+  }
+  body.setLinvel(delta.multiplyScalar(24).clampLength(0, speed), true);
+  body.setAngvel(angular.clampLength(0, 10), true);
+  return true;
+}
+
+export function createPhysics(solids = []) {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = dt;
+  world.maxCcdSubsteps = 4;
+  world.numSolverIterations = 8;
+  addRoom(world, solids);
+  let opening = 0;
+  const leaves = [-1, 1].map(side => {
+    const body = world.createRigidBody(RigidBodyDesc.kinematicPositionBased()
+      .setTranslation(door.x, 0, leafZ(side, 0)));
+    world.createCollider(block(0.06, door.height, door.half), body);
+    return { body, side };
+  });
+  function slideDoor(dt, player, visitors) {
+    const open = nearDoor(player) || visitors.some(nearDoor);
+    const next = open ? Math.min(1, opening + dt * 2.7) : Math.max(0, opening - dt * 1.5);
+    if (next === opening) return;
+    opening = next;
+    active = true;
+    for (const { body, side } of leaves) {
+      body.setNextKinematicTranslation({ x: door.x, y: 0, z: leafZ(side, opening) });
+    }
+  }
+  const entries = new Map();
+  const contents = new Map();
+  const events = new RAPIER.EventQueue(true);
+  const guests = new Map();
+  const flights = new Set();
+  let onThrow;
+  function visitors(people, react) {
+    for (const e of flights) endFlight(e);
+    for (const body of guests.values()) world.removeRigidBody(body);
+    guests.clear();
+    onThrow = react;
+    for (const person of people) {
+      const body = world.createRigidBody(RigidBodyDesc.kinematicPositionBased()
+        .setTranslation(person.x, person.height / 2, person.z));
+      body.userData = person;
+      world.createCollider(ColliderDesc.capsule(person.height / 2 - 0.24, 0.24)
+        .setCollisionGroups(visitorGroup).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
+      guests.set(person, body);
+    }
+  }
+  let accumulator = 0, elapsed = 0, lastSound = -1;
+  let active = true;
+
+  function attach(entry) {
+    active = true;
+    const { body, object, shape } = entry;
+    while (body.numColliders()) world.removeCollider(body.collider(0), true);
+    const pieces = shapes(object, shape);
+    const weight = object.open && !object.inside ? 0.11 : mass[object.type];
+    for (const desc of pieces) {
+      world.createCollider(desc.setCollisionGroups(entry.flight ? flyingGroup : propGroup)
+        .setMass(weight / pieces.length).setFriction(0.68)
+        .setRestitution(object.type === 'part' ? 0.34 : 0.21)
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(weight * 65), body);
+    }
+    body.wakeUp();
+  }
+
+  function sync(objects, held = []) {
+    active = true;
+    const live = new Set(objects.map(o => o.key));
+    for (const [key, e] of entries) {
+      if (!live.has(key)) { flights.delete(e); world.removeRigidBody(e.body); entries.delete(key); }
+    }
+    for (const object of objects) {
+      const { key, pos } = object;
+      let e = entries.get(key);
+      const signature = [object.size, object.open, !!object.inside].join('/');
+      if (!e) {
+        const desc = RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation(quaternion(pos))
+          .setLinearDamping(0.11).setAngularDamping(0.62).setCcdEnabled(true);
+        const body = world.createRigidBody(desc);
+        body.userData = key;
+        e = { object, body, signature };
+        entries.set(key, e);
+        attach(e);
+        const velocity = contents.get(key);
+        if (velocity) {
+          body.setLinvel(velocity.linear, true);
+          body.setAngvel(velocity.angular, true);
+          contents.delete(key);
+        }
+      } else {
+        const previous = e.object;
+        e.object = object;
+        if (signature !== e.signature) { e.signature = signature; attach(e); }
+        const returned = (object.rack && !previous.rack) || (object.shelf && !previous.shelf);
+        if (returned || ((object.rack || object.shelf) && moved(previous.pos, pos))) reset(key, pos);
+      }
+      // A layout refresh may have replaced or repositioned the scene node.
+      e.renderedAsleep = false;
+      const heldNow = e.courier || held.includes(key);
+      if (heldNow !== !!e.held) {
+        e.held = heldNow;
+        // Let bristles enter a jar or touch a model without tipping it over.
+        if (object.type === 'brush') e.body.collider(0).setSensor(heldNow);
+        if (heldNow) { e.place = null; endFlight(e); }
+        e.body.setGravityScale(heldNow || e.place ? 0 : 1, true);
+        // Contacts can be sleeping as a group when their support is lifted.
+        const position = new Vector3().copy(e.body.translation());
+        for (const other of entries.values()) {
+          if (other.body.isSleeping() && position.distanceToSquared(other.body.translation()) < 1) other.body.wakeUp();
+        }
+      }
+    }
+  }
+  function lift(object) {
+    const e = entries.get(object.key);
+    if (!e || e.held || e.flight || e.place || !object.shop || moved(poseOf(e.body), object.pos)) return false;
+    e.held = e.courier = true;
+    e.body.setGravityScale(0, true);
+    active = true;
+    return true;
+  }
+  function reset(key, pos) {
+    active = true;
+    const e = entries.get(key);
+    if (!e) return;
+    e.place = null;
+    endFlight(e);
+    e.body.setTranslation(pos, true);
+    e.body.setRotation(quaternion(pos), true);
+    e.body.setLinvel(zero, true);
+    e.body.setAngvel(zero, true);
+    e.body.setGravityScale(1, true);
+  }
+  function release(key, goal, direction, thrower) {
+    active = true;
+    const e = entries.get(key);
+    if (!e) return;
+    const { body } = e;
+    e.held = e.courier = false;
+    if (e.object.type === 'brush') body.collider(0).setSensor(false);
+    endFlight(e);
+    e.place = goal && !direction ? { goal: { ...goal, y: goal.y + 0.025 }, until: elapsed + 0.62 } : null;
+    body.setGravityScale(e.place ? 0 : 1, true);
+    body.setLinvel(zero, true);
+    body.setAngvel(zero, true);
+    if (!direction) return;
+    if (guests.size) {
+      flights.add(e);
+      e.flight = { until: elapsed + 1.6, closest: 0.85, thrower };
+      for (let i = 0; i < body.numColliders(); i++) body.collider(i).setCollisionGroups(flyingGroup);
+    }
+    // Apply an impulse at the centre of mass and a spin around two axes.
+    const speed = 9.2 - 3 * body.mass();
+    const impulse = new Vector3().copy(direction).multiplyScalar(speed);
+    impulse.y += 1.1;
+    body.applyImpulse(impulse.multiplyScalar(body.mass()), true);
+    body.setAngvel({ x: -3.3 + direction.y * 2, y: 4.6, z: 1.8 + direction.x }, true);
+  }
+  function endFlight(e) {
+    if (!e.flight) return;
+    flights.delete(e);
+    e.flight = null;
+    for (let i = 0; i < e.body.numColliders(); i++) e.body.collider(i).setCollisionGroups(propGroup);
+  }
+  function contact(a, b, started) {
+    if (!started) return;
+    const one = world.getCollider(a)?.parent()?.userData;
+    const two = world.getCollider(b)?.parent()?.userData;
+    const guest = guests.has(one) ? one : two;
+    const e = entries.get(guest === one ? two : one);
+    if (guests.has(guest) && e?.flight && guest !== e.flight.thrower && !e.flight.hit) {
+      // Keep the collider through contact resolution so the object bounces.
+      e.flight.hit = true;
+      e.flight.until = elapsed + 0.18;
+      onThrow(guest, 'hit', e.object, e.flight.thrower);
+    }
+  }
+  function checkPass(e) {
+    const flight = e.flight;
+    if (flight.hit) {
+      if (elapsed >= flight.until) endFlight(e);
+      return;
+    }
+    const { x, y, z } = e.body.worldCom();
+    for (const guest of guests.keys()) {
+      if (guest === flight.thrower) continue;
+      const range = Math.hypot(x - guest.x, z - guest.z, Math.max(0, y - guest.height));
+      if (y > 0.28 && range < flight.closest) {
+        flight.closest = range;
+        flight.guest = guest;
+        flight.time = elapsed;
+      }
+    }
+    const passed = flight.guest && elapsed - flight.time > 0.085;
+    if (passed || elapsed > flight.until || y < 0.08 || !e.body.isMoving()) {
+      if (flight.guest) onThrow(flight.guest, 'miss', e.object, flight.thrower);
+      endFlight(e);
+    }
+  }
+  // When an open carton leaves the hand, each remaining insert inherits its
+  // velocity at that point, including the angular contribution from the throw.
+  function spill(key, items) {
+    const { body } = entries.get(key);
+    for (const [id, position] of Object.entries(items)) {
+      contents.set(id, { linear: body.velocityAtPoint(position), angular: body.angvel() });
+    }
+  }
+  function step(delta, targets = new Map(), onImpact) {
+    if (!active && !targets.size) return false;
+    accumulator += Math.min(delta, 0.1);
+    let moving = accumulator < dt && targets.size > 0;
+    while (accumulator >= dt) {
+      elapsed += dt;
+      accumulator -= dt;
+      for (const [key, target] of targets) {
+        const e = entries.get(key);
+        if (e?.held && guide(e.body, target, 5.7)) moving = true;
+      }
+      for (const e of entries.values()) {
+        if (e.place && (elapsed > e.place.until || !guide(e.body, e.place.goal, 6.4))) {
+          e.place = null;
+          e.body.setGravityScale(1, true);
+          e.body.setLinvel(zero, true);
+          e.body.setAngvel(zero, true);
+        }
+      }
+      if (flights.size) for (const [guest, body] of guests) {
+        // The room can sleep between throws. Don't impart the velocity of
+        // an entire walk to the first prop after resuming simulation.
+        const pos = { x: guest.x, y: guest.height / 2, z: guest.z };
+        body.setTranslation(pos, false);
+      }
+      world.step(events);
+      events.drainCollisionEvents(contact);
+      for (const e of flights) checkPass(e);
+      events.drainContactForceEvents(event => {
+        if (elapsed - lastSound > 0.087 && event.totalForceMagnitude() > 2) {
+          onImpact?.();
+          lastSound = elapsed;
+        }
+      });
+    }
+    for (const e of entries.values()) {
+      if (e.place || (!e.held && !e.body.isSleeping()) || (e.held && e.body.isMoving())) moving = true;
+    }
+    active = moving;
+    return moving;
+  }
+  function cast(ray, reach = 24) {
+    const hit = world.castRayAndGetNormal(new RAPIER.Ray(ray.origin, ray.direction), reach, true,
+      undefined, propGroup, undefined, undefined, collider => !entries.get(collider.parent()?.userData)?.held);
+    if (!hit) return null;
+    const entry = entries.get(hit.collider.parent()?.userData);
+    return { object: entry?.object, pose: entry && poseOf(entry.body), distance: hit.timeOfImpact,
+      point: ray.at(hit.timeOfImpact, new Vector3()), normal: hit.normal };
+  }
+  function changes(sleepingOnly = false) {
+    const result = {};
+    for (const [key, e] of entries) {
+      if (e.held || e.place || (sleepingOnly && !e.body.isSleeping())) continue;
+      const pos = poseOf(e.body);
+      if (moved(e.object.pos, pos)) result[key] = pos;
+    }
+    return result;
+  }
+  return {
+    sync, reset, release, spill, step, cast, changes, visitors, lift, slideDoor,
+    launch(key, linear) { contents.set(key, { linear, angular: { x: -4.8, y: 2.1, z: 1.2 } }); },
+    get opening() { return opening; },
+    borrowed: key => !!entries.get(key)?.courier,
+    pose: obj => entries.has(obj.key) ? poseOf(entries.get(obj.key).body) : obj.pos,
+    shape(key, shape) {
+      const entry = entries.get(key);
+      if (entry && entry.shape !== shape) { entry.shape = shape; attach(entry); }
+    },
+    render(nodes) {
+      for (const [key, entry] of entries) {
+        const node = nodes.get(key);
+        if (!node) continue;
+        const { body } = entry;
+        const asleep = body.isSleeping();
+        if (asleep && entry.renderedAsleep) continue;
+        entry.renderedAsleep = asleep;
+        node.position.copy(body.translation());
+        node.quaternion.copy(body.rotation());
+      }
+    },
+    dispose() { events.free(); world.free(); },
+  };
+}

@@ -11,16 +11,17 @@ function cameraError(error) {
 
 export default function usePhotoCamera(active) {
   const videoRef = useRef(null);
-  const [choice, setChoice] = useState('default');
+  const [choice, setChoice] = useState('desk');
   const [devices, setDevices] = useState([]);
   const [result, setResult] = useState(null);
+  const device = choice !== 'desk' && choice !== 'studio';
   const media = navigator.mediaDevices;
   const supported = Boolean(media?.getUserMedia);
   const touchCamera = window.matchMedia('(any-pointer: coarse)').matches;
 
   useEffect(() => {
     setResult(null);
-    if (!active || !supported || choice === 'studio') return;
+    if (!active || !supported || !device) return;
 
     const video = videoRef.current;
     let stream;
@@ -78,12 +79,12 @@ export default function usePhotoCamera(active) {
       media.removeEventListener('devicechange', refreshDevices);
       stop();
     };
-  }, [active, choice, media, supported, touchCamera]);
+  }, [active, choice, device, media, supported, touchCamera]);
 
-  const opening = active && supported && choice !== 'studio' && result?.choice !== choice;
-  const live = active && choice !== 'studio' && result?.choice === choice && !result.message;
+  const opening = active && supported && device && result?.choice !== choice;
+  const live = active && device && result?.choice === choice && !result.message;
   let message = '';
-  if (active && choice !== 'studio') {
+  if (active && device) {
     if (!supported) message = window.isSecureContext ? 'Camera access is unavailable in this browser.' : 'Camera access requires HTTPS.';
     else message = opening ? 'Opening camera…' : result?.message ?? '';
   }

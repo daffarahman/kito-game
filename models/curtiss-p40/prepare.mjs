@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
-import { islands, readGlb, split, writeKit } from '../prepare-utils.mjs';
+import { islands, readGlb, split, writeKit } from '../../scripts/models/geometry.mjs';
 import { parts } from './parts.js';
 
-const { doc, accessor } = await readGlb(new URL('./curtiss_p40_airplane.glb', import.meta.url));
+const { doc, accessor } = await readGlb(new URL('./source.glb', import.meta.url));
 const meshes = new Map(Object.keys(parts).map((id) => [id, []]));
 function add(id, ...groups) {
   for (const group of groups) meshes.get(id).push(...group);

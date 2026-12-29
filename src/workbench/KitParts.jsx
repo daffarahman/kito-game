@@ -1,7 +1,7 @@
 import React, { Component, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { modelLoader } from '../render/modelLoader.js';
 import { DecalLayer, useDecalMasks, useTextDecalMasks } from './Decals3D.jsx';
 import { partPaint } from './finishes.js';
 import { materialProps } from './partMaterial.js';
@@ -9,12 +9,12 @@ import { materialProps } from './partMaterial.js';
 export class RenderBoundary extends Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { this.props.onError(); }
-  render() { return this.state.failed ? null : this.props.children; }
+  componentDidCatch(error) { this.props.onError(error); }
+  render() { return this.state.failed ? this.props.fallback ?? null : this.props.children; }
 }
 
 export function useKitParts(model) {
-  const gltf = useLoader(GLTFLoader, model.geometry);
+  const gltf = useLoader(modelLoader, model.geometry);
   return useMemo(() => Object.fromEntries(model.partIds.map((id) => {
     const part = gltf.nodes[id];
     if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
@@ -23,7 +23,7 @@ export function useKitParts(model) {
   })), [model, gltf]);
 }
 
-function InstalledPart({ id, part, partMeshes, paint, selected, drop, reduced, children }) {
+function InstalledPart({ id, part, partMeshes, paint, selected, drop, reduced, children, exhibit }) {
   const mesh = useRef();
   const invalidate = useThree((state) => state.invalidate);
   const start = useMemo(() => drop && !reduced
@@ -41,7 +41,8 @@ function InstalledPart({ id, part, partMeshes, paint, selected, drop, reduced, c
     invalidate();
   });
   return (
-    <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }} castShadow={paint.opacity >= 1}>
+    <mesh ref={mesh} position={start} geometry={part.geometry} userData={{ partId: id }}
+      castShadow={paint.opacity >= 1} receiveShadow={exhibit}>
       <meshPhysicalMaterial key={paint.finish + (paint.opacity < 1 ? '-tinted' : '')} {...materialProps(paint)}
         emissive="#e5a032" emissiveIntensity={selected ? 0.38 : 0} />
       {children}
@@ -50,13 +51,13 @@ function InstalledPart({ id, part, partMeshes, paint, selected, drop, reduced, c
 }
 
 export const FittedParts = React.memo(function FittedParts({
-  model, kit, parts, decals, partMeshes, selected, lastFit, reduced, selectedDecal, decalEditor,
+  model, kit, parts, decals, partMeshes, selected, lastFit, reduced, selectedDecal, decalEditor, exhibit,
 }) {
   const decalMasks = useDecalMasks();
   const textMasks = useTextDecalMasks(decals);
   return kit.fitted.map((id) => (
     <InstalledPart key={id} id={id} part={parts[id]} partMeshes={partMeshes}
-      paint={partPaint(id, model.parts[id], kit)} selected={id === selected}
+      paint={partPaint(id, model.parts[id], kit)} selected={id === selected} exhibit={exhibit}
       drop={lastFit?.id === id ? lastFit : null} reduced={reduced}>
       {decals.map((decal, index) => (
         <DecalLayer key={decal.id} decal={decal} anchorPosition={parts[decal.partId].position}

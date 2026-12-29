@@ -28,8 +28,9 @@ export function listenForTaps(canvas, onTap, onReset) {
   }
   function cancel() { press = empty = null; }
   const handlers = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: cancel };
-  for (const [name, handler] of Object.entries(handlers)) canvas.addEventListener(name, handler, true);
+  const options = { capture: true };
+  for (const [name, handler] of Object.entries(handlers)) canvas.addEventListener(name, handler, options);
   return () => {
-    for (const [name, handler] of Object.entries(handlers)) canvas.removeEventListener(name, handler, true);
+    for (const [name, handler] of Object.entries(handlers)) canvas.removeEventListener(name, handler, options);
   };
 }

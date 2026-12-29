@@ -1,4 +1,5 @@
-import cover from './cover.png';
+import cover from './cover.webp';
+import trays from './trays.webp';
 import geometry from './kit.glb?url';
 import { parts } from './parts.js';
 
@@ -7,7 +8,8 @@ export default {
   name: 'Sukhoi Su-27 SM Flanker',
   description: 'Build the cockpit beneath a raised canopy, then fit the swept wings and twin tail fins. Finish the parked Flanker with its landing gear and boarding ladder.',
   cover,
-  coverAspect: 558 / 358,
+  trays,
+  coverAspect: 8 / 5,
   geometry,
   parts,
   partIds: Object.keys(parts),

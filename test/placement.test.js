@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Ray, Vector3 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadModel } from '../scripts/models/load.mjs';
 import { parts } from '../models/grumman-f6f/parts.js';
 import { createFitCheck } from '../src/workbench/placement.js';
 
-const data = await readFile(new URL('../models/grumman-f6f/kit.glb', import.meta.url));
-const { scene } = await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '');
+const { scene } = await loadModel('grumman-f6f/kit.glb');
 const checkFit = createFitCheck();
 
 // Aim relative to the assembled pivot, with a small tolerance to simulate a close-up.

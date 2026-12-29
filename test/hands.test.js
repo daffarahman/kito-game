@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Object3D, PerspectiveCamera, Vector3 } from 'three';
+import { clearBrushAim, createHands } from '../src/room/hands.js';
+
+const box = { key: 'kit', type: 'box', size: [0.72, 0.164, 0.4] };
+const cutter = { key: 'tool', type: 'cutter', size: [0.15, 0.035, 0.31] };
+
+test('the entire brush clears the aim point during a stroke at every zoom level', () => {
+  const camera = new PerspectiveCamera(56, 1.65);
+  camera.position.set(1.17, 1.58, 1.3);
+  camera.rotation.set(-0.7, 0.28, 0, 'YXZ');
+  camera.updateMatrixWorld();
+  const node = new Object3D();
+  const size = [0.036, 0.032, 0.34];
+  for (const zoom of [1, 2, 4, 8]) {
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    for (const x of [-0.55, 0, 0.65]) {
+      for (const pitch of [-1.04, -0.53, 0.15]) {
+        node.rotation.set(pitch, 1.31, 0, 'YXZ');
+        const hit = new Vector3(x, -0.1, 0.92).unproject(camera);
+        node.position.set(0, -0.016, 0.17).applyQuaternion(node.quaternion).add(hit);
+        clearBrushAim(node, size, camera, { x }, 1060);
+        for (const z of [-0.17, 0.17]) {
+          for (let i = 0; i < 12; i++) {
+            const a = i * Math.PI / 6;
+            const point = new Vector3(0.018 * Math.cos(a), 0.016 + 0.018 * Math.sin(a), z);
+            const screen = point.applyQuaternion(node.quaternion).add(node.position).project(camera);
+            assert.ok((screen.x - x) * 530 >= 18 - 1e-6);
+          }
+        }
+      }
+    }
+  }
+});
+
+function setup(t) {
+  const camera = new PerspectiveCamera(56, 1.6, 0.04, 34);
+  const nodes = new Map([[box.key, new Object3D()], [cutter.key, new Object3D()]]);
+  nodes.get(box.key).position.set(0, -0.08, -1.15);
+  nodes.get(cutter.key).position.set(0.16, -0.12, -0.6);
+  const player = { nodes, shapes: new Map() };
+  const hands = createHands();
+  t.after(() => hands.dispose());
+  const [right, left] = hands.group.children;
+  function frame(main, other, reduced = true, travel = 0) {
+    return hands.update(camera, player, main, other, travel, 1 / 60, reduced);
+  }
+  return { camera, player, right, left, frame };
+}
+
+test('both palms support a box until the left hand has its own tool', t => {
+  const { player, right, left, frame } = setup(t);
+  frame(box);
+  const a = left.position.clone(), b = right.position.clone();
+  assert.ok(a.x < 0 && b.x > 0);
+  // Follow the rendered body even if a collision pushes it off the aim ray.
+  player.nodes.get(box.key).position.x += 0.05;
+  frame(box);
+  assert.ok(Math.abs(left.position.x - a.x - 0.05) < 1e-6);
+  assert.ok(Math.abs(right.position.x - b.x - 0.05) < 1e-6);
+  const held = right.position.clone();
+  frame(box, cutter);
+  assert.ok(right.position.equals(held));
+  assert.ok(!left.position.equals(a));
+  const grip = left.morphTargetInfluences[0];
+  frame(cutter, box);
+  assert.equal(right.morphTargetInfluences[0], grip);
+  assert.ok(!right.position.equals(held));
+  player.stroke = 1;
+  frame(cutter, box);
+  assert.ok(right.morphTargetInfluences[0] > grip);
+});
+
+test('hand transitions settle, and reduced motion skips reaching and walking sway', t => {
+  const { camera, right, left, frame } = setup(t);
+  frame();
+  const idle = right.position.clone();
+  assert.equal(frame(cutter, null, false), true);
+  for (let i = 0; i < 12; i++) frame(cutter, null, false);
+  assert.equal(frame(cutter, null, false), false);
+  assert.ok(!right.position.equals(idle));
+  assert.equal(frame(null, null, true, 0.3), false);
+  assert.ok(right.position.equals(idle));
+});
+
+test('the resting hands stay in the lower corners of a portrait view', t => {
+  const { camera, right, left, frame } = setup(t);
+  camera.aspect = 390 / 844;
+  camera.fov = 72;
+  camera.rotation.set(-1.2, 0.8, 0, 'YXZ');
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  frame();
+  for (const hand of [right, left]) {
+    const p = hand.getWorldPosition(new Vector3()).project(camera);
+    assert.ok(Math.abs(p.x) > 0.5 && Math.abs(p.x) < 1 && p.y < -0.5 && p.y > -1);
+  }
+});
