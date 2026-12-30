@@ -111,7 +111,7 @@ To test installation and offline play, run `pnpm build` and then `pnpm preview`.
 
 Kito runs on [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) at [kito.madebydap.com](https://kito.madebydap.com). The [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) and SPA fallback are in `wrangler.jsonc`. Only `dist/` is uploaded.
 
-Sign in with `pnpm exec wrangler login` using the account that manages the domain. Run `pnpm run deploy` to check, build and publish a release. GitHub Actions runs checks only. Use `pnpm build` followed by `pnpm exec wrangler dev` to test routing and headers locally.
+Sign in with `pnpm exec wrangler login` using the account that manages the domain. Run `pnpm run deploy` to check, build and publish a release. GitHub Actions runs checks only. [Automatic Vercel builds](https://vercel.com/docs/git/external-pipelines) are disabled in `vercel.json` to avoid duplicate releases. Use `pnpm build` followed by `pnpm exec wrangler dev` to test routing and headers locally.
 
 The [cache headers](public/_headers) allow long-lived caching of hashed assets and require revalidation of `sw.js`, the manifest and `index.html`. Keep `no-transform` on `/index.html` so [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/get-started/) leaves the service worker’s integrity-checked HTML intact. Direct visits to game routes, including `/build` and `/my-collections/:id`, must serve the app.
 
