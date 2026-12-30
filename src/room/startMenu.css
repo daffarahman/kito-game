@@ -33,6 +33,56 @@
 }
 .start-content button { padding: 0 22px; }
 .start-content .performance-link { font-size: .72em; }
+.launch-controls {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  gap: 10px;
+  font-size: 22px;
+}
+.launch-controls > button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 14px;
+  background: #11161cdb;
+  color: white;
+  border: 1px solid #fff7;
+}
+.start-menu .launch-controls .install-kito { background: var(--gold); color: var(--ink); border-color: var(--gold); }
+.start-menu .launch-controls .install-kito:hover { background: #ffdf8a; }
+.fullscreen-help {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, 90vw);
+  padding: 14px;
+  color: white;
+  background: var(--ink);
+  font-size: 21px;
+  line-height: 1.1;
+  text-shadow: none;
+}
+.field-top .fullscreen-help { left: 0; right: auto; }
+.rotate-hint { display: none; }
+@media (pointer: coarse) and (orientation: portrait) {
+  .rotate-hint {
+    display: block;
+    position: absolute;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    width: 100%;
+    text-align: center;
+    font-size: 20px;
+    color: #fffe;
+    text-shadow: 0 2px 6px black;
+  }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  .launch-controls { flex-direction: column; gap: 6px; font-size: 19px; }
+  .launch-controls > button { padding-inline: 10px; }
+}
 .start-menu .performance-panel { width: min(420px, 94vw); font-size: clamp(20px, 5vw, 25px); }
 .performance-panel .speed { display: flex; align-items: center; text-align: center; }
 .performance-panel .speed span { min-width: 3.45em; color: var(--gold); }
@@ -43,7 +93,7 @@
   .start-content img { width: min(36vw, 36dvh); margin-bottom: 6px; }
 }
 .start-content button:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 6px; }
-.new-game {
+.start-dialog {
   width: min(440px, 92vw);
   background: #171b20;
   border: 1px solid #676a6e;
@@ -51,10 +101,10 @@
   padding: clamp(18px, 4vw, 28px);
   font-size: 27px;
 }
-.new-game::backdrop { background: #05080dbc; }
-.new-game h2 { font-size: 1.5em; }
-.new-game p { margin: 18px 0 26px; font-size: 23px; line-height: 1.15; }
-.new-game div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
-.new-game button { padding: 0 14px; background: #353c44; }
+.start-dialog::backdrop { background: #05080dbc; }
+.start-dialog h2 { font-size: 1.5em; }
+.start-dialog p { margin: 18px 0 26px; font-size: 23px; line-height: 1.15; }
+.start-dialog div, .start-dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.start-dialog button { padding: 0 14px; background: #353c44; }
 .new-game button:last-child { background: #a13128; }
-.new-game button:hover { color: white; filter: brightness(1.2); }
+.start-dialog button:hover { color: white; filter: brightness(1.2); }

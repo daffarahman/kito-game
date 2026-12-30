@@ -8,18 +8,18 @@ Choose **Continue** to load your local save. **New Game** asks before deleting K
 
 ## Workshop controls
 
-You enter the workshop at the large cutting mat. A prompt follows the object you point at. Walk up to the laptop to change settings, check the controls, manage copies, or transfer saves. On a touchscreen, tap the laptop screen to expand its controls. Tap **Close** to return to the room.
+You enter the workshop at the large cutting mat. On a touchscreen, swipe anywhere in the room to aim. When the center crosshair turns gold, tap the action at the bottom right. You can swipe over objects without picking them up. Walk up to the laptop to change settings, check the controls, manage copies, or transfer saves. On touch, aim at the laptop and tap **Open laptop**. Tap **Close** to return to the room.
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
 | Walk | WASD | Left stick |
-| Look around | Drag empty space, arrow keys or F for mouse look | Swipe empty space |
+| Look around | Drag empty space, arrow keys or F for mouse look | Swipe to aim |
 | Zoom view | + / −, or scroll with empty hands, brush or cutter. Shift + scroll while holding an item | Pinch over the object |
 | Reset view | 0 | Tap the zoom level in the room, or Tools → Reset view at the bench |
-| Lift, carry, place | Click or E, or drag and release | Tap or drag |
-| Sit on a chair, sofa or sleeping bag | Click or press E on a free spot. Use X while holding an item | Tap the spot, or the Sit action while carrying |
+| Lift, carry, place | Click or E, or drag and release | Aim and tap Pick up or Place |
+| Sit on a chair, sofa or sleeping bag | Click or press E on a free spot. Use X while holding an item | Aim at a free spot and tap Sit |
 | Stand up | Space or WASD | Tap Stand up or move the stick |
-| Talk to a visitor | Click or aim and press E | Tap the person |
+| Talk to a visitor | Click or aim and press E | Aim at someone and tap Talk |
 | Choose a reply | Click, press 1–3, or use ↑/↓ and Enter or E | Tap a reply |
 | Leave a conversation | Escape or choose the last reply | Tap the last reply |
 | Pull in or push out | Mouse wheel | Walk or look toward the target |
@@ -32,7 +32,7 @@ You enter the workshop at the large cutting mat. A prompt follows the object you
 
 Tap **Open box** or press **X**. Place the lid, take out the manual, then lift out a lettered sprue. You can put a manual or sprue back by aiming at its open box. A thrown open box spills the remaining contents.
 
-Pick up the orange cutter and aim at a part on a loose sprue. Hold the primary button or touch the part and slide down to snip. Select a loose part to move it, or press **Q** to keep the cutter in the other hand.
+Pick up the orange cutter and aim at a part on a loose sprue. Drag down with the left mouse button or tap **Cut** on touch. Select a loose part to move it, or press **Q** to keep the cutter in the other hand.
 
 Start with any two matching parts from the same kit. Put one down and carry the other toward it. The part codes match the diagrams in the manual. Aim at the white square marking the nearest compatible joint. When the square fills, press **X** or **E**, or tap **Fit**. You can build separate sections in any order and join them the same way. All sections must be connected before the model can go on display.
 
@@ -48,9 +48,9 @@ To clear both the workshop and store bins, open **Trash** at the right end of th
 
 Zoom up to **8×** in the room or **16×** in the close-up view. Scroll over the spot you want to paint or pinch around it. In close-up, drag with the right mouse button or slide two fingers to pan across the model.
 
-Take a brush from either pot, click a jar to dip the bristles, then click a fitted part to paint it. Tap or press **E** for the same actions. Dip again to change paint. Point at the pot to return your brush. To work up close, aim at a model with a free hand and press **X**. You can rotate the model, adjust the finish and undo strokes there.
+Take a brush from either pot, click a jar to dip the bristles, then click a fitted part to paint it. You can also aim and press **E**, or tap **Dip** and **Paint part** on touch. Dip again to change paint. Point at the pot to return your brush. To work up close, aim at a model with a free hand and press **X**. You can rotate the model, adjust the finish and undo strokes there.
 
-Basic colors are included. Turn left inside the store for **aisle 06, Paint Kits**. Pick up a box with **E** or a tap. Press **X** or tap **Open** to send its eight jars to the paint bench. You can also carry it back and use it on the bench. Picking up a box is free. Each extra set costs 25 of your 300 credits the first time you open it.
+Basic colors are included. Turn left inside the store for **aisle 06, Paint Kits**. Aim at a box and press **E** or tap **Pick up**. Press **X** or tap **Open** to send its eight jars to the paint bench. You can also carry it back and use it on the bench. Picking up a box is free. Each extra set costs 25 of your 300 credits the first time you open it.
 
 Click the paint box lid at the bench or the set name in the close-up view to cycle through sets you own. All 12 sets work with every model. Watercolors apply a translucent finish. **Laptop → Paint kits** returns loose paint boxes to the store. **My kit** gathers loose parts, and **Settings** returns the cutter, brushes and active jars.
 
@@ -99,7 +99,8 @@ To test installation and offline play, run `pnpm build` and then `pnpm preview`.
 
 ## Play anywhere
 
-- Open **Laptop → Downloads**. Choose **Install Kito** for the browser prompt or installation instructions.
+- Choose **Install Kito** on the start menu or in **Laptop → Downloads** for the browser prompt or installation instructions.
+- The installed app requests landscape fullscreen at launch. In a mobile browser, starting or continuing a game requests fullscreen and landscape. Use the fullscreen button on the start menu or at the top left of the workshop to switch modes. If rotation is unavailable, turn the device manually.
 - When **Update available** appears, choose **Update now** to restart or **Later** to keep playing. Return to **Laptop → Downloads** to check again or apply a pending update. Close other Kito windows before restarting. No system notification permission is needed.
 - Saves belong to each website. Moving from another domain requires exporting your collection on the old site and importing it here.
 - While connected, tap a kit to download it. Wait for **Saved offline** before disconnecting. All copies of that kit share one download. You can also manage the download in the kit details. Removing a download leaves your builds intact.
@@ -118,6 +119,8 @@ The [cache headers](public/_headers) allow long-lived caching of hashed assets a
 The service worker caches the game, physics engine, shared models, artwork and lazy workbench code. It checks for updates on launch, on reconnect, when returning to the app and every ten minutes while visible. A new version waits for approval or for all windows to close. Unchanged kit downloads survive updates. A revised kit needs a new download.
 
 ## Preparing assets
+
+The browser tab and installed app share [the turquoise biplane favicon](public/kito-favicon-turquoise.png). After replacing it, run `pnpm prepare-icons` and commit the generated Home Screen and PWA icons.
 
 Each kit in `models/<slug>/` has a `source.glb`, a kit-specific `prepare.mjs`, the generated `kit.glb`, a `cover.webp`, a `trays.webp` sheet and its part definitions in `parts.js`. Keep the slug and mesh names stable. Existing saves and download URLs use them. Source GLBs retain the geometry, node order and attribution needed for conversion. The Nissan Z also needs its lettering mask and the Bf 109 needs its bind pose. Source GLBs stay out of the production build.
 

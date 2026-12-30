@@ -7,6 +7,9 @@ import { stock } from './shop/stock.js';
 import World from './World.jsx';
 import GraphicsSettings, { usePreferences } from './GraphicsSettings.jsx';
 import { Panel } from './Library.jsx';
+import { Install } from '../offline/PlayAnywhere.jsx';
+import { FullscreenButton } from '../ui/FullscreenButton.jsx';
+import { enterFullscreen, mobileDisplay } from '../ui/fullscreen.js';
 import './startMenu.css';
 
 // Render the stocked store without mounting the player's autosaves, hands,
@@ -32,7 +35,7 @@ function ConfirmNewGame({ cancel, enter }) {
     catch { setError(true); return; }
     enter();
   }
-  return <dialog ref={dialog} className="new-game" aria-labelledby="new-game-title"
+  return <dialog ref={dialog} className="start-dialog new-game" aria-labelledby="new-game-title"
     aria-describedby="new-game-warning" onCancel={cancel}>
     <h2 id="new-game-title">Start a new game?</h2>
     <p id="new-game-warning">This will permanently delete all Kito progress, builds, room layouts and settings on this device.</p>
@@ -48,6 +51,11 @@ export default function StartMenu({ enter }) {
   const [prefs, setPrefs] = usePreferences();
   const [settings, setSettings] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const manualDisplay = useRef(false);
+  function play() {
+    if (mobileDisplay() && !manualDisplay.current) enterFullscreen();
+    enter();
+  }
   function navigate(e) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
@@ -61,13 +69,18 @@ export default function StartMenu({ enter }) {
       <h1><img src={logo} alt="Kito" />Cozy Digital Model Kit Simulator</h1>
       <nav aria-label="Start menu" onKeyDown={navigate}>
         <button onClick={() => setConfirm(true)}>New Game</button>
-        <button onClick={enter}>Continue</button>
+        <button onClick={play}>Continue</button>
         <button className="performance-link" onClick={() => setSettings(true)}>Settings</button>
       </nav>
     </div>
+    <div className="launch-controls">
+      <Install menu />
+      <FullscreenButton onToggle={() => { manualDisplay.current = true; }} />
+    </div>
+    <div className="rotate-hint">Rotate your device for landscape play</div>
     {settings && <Panel className="performance-panel" title="Settings" close={() => setSettings(false)}>
       <GraphicsSettings {...{ prefs, setPrefs }} />
     </Panel>}
-    {confirm && <ConfirmNewGame cancel={() => setConfirm(false)} enter={enter} />}
+    {confirm && <ConfirmNewGame cancel={() => setConfirm(false)} enter={play} />}
   </main>;
 }

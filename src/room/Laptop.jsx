@@ -136,19 +136,18 @@ function MenuBar({ title, open, expanded, onExpand, muted, toggleSound, touch })
       {online ? <Wifi aria-label="Online" /> : <WifiOff aria-label="Offline" />}
       <Clock />
       {!expanded && <button aria-label="Expand laptop" title="Expand laptop" onClick={() => onExpand(true)}>
-        {touch ? 'Tap to open' : <Expand />}
+        {touch ? 'Aim to open' : <Expand />}
       </button>}
     </div>
   </div>;
 }
 
-export default function Laptop({ input, prefs, setPrefs, game, onImport, current, groups, onAdd,
+export default function Laptop({ input, touch, prefs, setPrefs, game, onImport, current, groups, onAdd,
   onUpdate, hold, available, onRecover, onGather, onReturnPaintBoxes, onRestorePaint, kitRecovery, onEmptyTrash, onTidy, expanded, onExpand }) {
   const [page, setPage] = useState(null);
   const [minimized, setMinimized] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const title = pages.find(([id]) => id === page)?.[1];
-  const touch = window.matchMedia('(pointer: coarse)').matches;
   const body = useRef(null);
   const [index, setIndex] = useState(null);
   useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [page, index]);
@@ -213,12 +212,12 @@ export default function Laptop({ input, prefs, setPrefs, game, onImport, current
         </>}
         {page === 'help' && <div className="instructions">
           <span>Walk</span><b>{touch ? 'Left stick' : 'WASD'}</b>
-          <span>Look</span><b>Drag empty space</b>
-          <span>Sit / Stand up</span><b>{touch ? 'Tap a seat / Stand up' : 'E / Space'}</b>
+          <span>Look</span><b>{touch ? 'Swipe to aim' : 'Drag empty space'}</b>
+          <span>Sit / Stand up</span><b>{touch ? 'Aim at a seat, tap Sit / Stand up' : 'E / Space'}</b>
           <span>Sit while carrying</span><b>{touch ? 'Tap the Sit action' : 'X'}</b>
-          <span>Pick or place</span><b>{touch ? 'Tap or drag' : 'Click / E'}</b>
+          <span>Pick or place</span><b>{touch ? 'Aim, then tap Pick up or Place' : 'Click / E'}</b>
           <span>Kito Digital Model Store</span><b>Right of the mat</b>
-          <span>Talk or use machine</span><b>{touch ? 'Tap' : 'Click / E'}</b>
+          <span>Talk or use machine</span><b>{touch ? 'Aim and tap the action' : 'Click / E'}</b>
           <span>Choose a reply</span><b>{touch ? 'Tap a reply' : 'Click or 1–3'}</b>
           <span>Use item or fit at joint</span><b>{touch ? 'Tap the action' : 'X'}</b>
           {touch ? <>
@@ -236,13 +235,13 @@ export default function Laptop({ input, prefs, setPrefs, game, onImport, current
             <span>Turn / tilt</span><b>R / V · Shift reverses</b>
             <span>Manual pages</span><b>Z / C</b>
           </>}
-          <span>Cut part</span><b>Drag down with cutter</b>
-          <span>Paint</span><b>Take brush, dip, tap part</b>
-          <span>Place model</span><b>{touch ? 'Tap a surface' : 'Aim at a surface, E'}</b>
+          <span>Cut part</span><b>{touch ? 'Aim the cutter and tap Cut' : 'Drag down with cutter'}</b>
+          <span>Paint</span><b>{touch ? 'Dip a brush, aim and tap Paint part' : 'Take brush, dip, click part'}</b>
+          <span>Place model</span><b>{touch ? 'Aim at a surface and tap Place' : 'Aim at a surface, E'}</b>
         </div>}
         {page === 'paints' && <>
           <div className="book-row">Aisle 06 <span>{game.paints.credits} credits</span></div>
-          <p>Turn left inside the store. {touch ? 'Tap a paint box, then tap Open.' : 'Pick up a paint box with E and open it with X.'} New sets cost 25 credits each.</p>
+          <p>Turn left inside the store. {touch ? 'Aim at a paint box, tap Pick up, then Open.' : 'Pick up a paint box with E and open it with X.'} New sets cost 25 credits each.</p>
           <p>Select the paint box lid on the bench to switch between sets you own.</p>
           <div className="book-row">At the bench <span>{paintKits.find(k => k.id === game.paints.active).name}</span></div>
           <button className="room-button" onClick={onReturnPaintBoxes}>Return boxes to aisle 06 <ArrowUpRight /></button>
@@ -268,14 +267,12 @@ export default function Laptop({ input, prefs, setPrefs, game, onImport, current
     </nav>
   </div>;
 
-  // A perspective projection can shrink a whole menu row to a few pixels.
-  // Give touch players one large target and open the same controls at 1:1.
+  // Touch players use the crosshair to open the full-size controls.
   if (expanded) return <Panel title="Workshop laptop" className="laptop-panel" close={() => onExpand(false)}>
     {app}
   </Panel>;
-  return <section className="laptop-ui kit-dialog" aria-label="Workshop laptop" hidden
+  return <section className="laptop-ui kit-dialog" aria-label="Workshop laptop" inert={touch} hidden
     ref={el => { input.current.screen = el; }}>
     {app}
-    {touch && <button className="laptop-open" aria-label="Open workshop laptop" onClick={() => onExpand(true)} />}
   </section>;
 }

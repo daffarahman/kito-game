@@ -6,18 +6,25 @@ import { useOffline } from './OfflineProvider.jsx';
 
 const size = (bytes) => (bytes / 1e6).toFixed(1) + ' MB';
 
-function Install() {
+export function Install({ menu = false }) {
   const { installed, install } = useOffline();
+  const instructions = useRef(null);
   const [help, setHelp] = useState(false);
   if (installed || !import.meta.env.PROD || !window.isSecureContext) return null;
+  const showHelp = () => menu ? instructions.current?.showModal() : setHelp(!help);
+  const message = 'In your browser menu, choose Install app or Add to Home Screen. On iPhone or iPad, open Share in Safari and choose Add to Home Screen.';
   return <>
-    <button type="button" className="install-kito" aria-expanded={install ? undefined : help} onClick={async () => {
-      if (!install) return setHelp(!help);
-      try { await install(); } catch { setHelp(true); }
+    <button type="button" className="install-kito" aria-expanded={menu ? undefined : help} onClick={async () => {
+      if (await install()) setHelp(false);
+      else showHelp();
     }}>
       Install Kito
     </button>
-    {help && <p>In your browser menu, choose Install app or Add to Home Screen. On iPhone or iPad, open Share in Safari and choose Add to Home Screen.</p>}
+    {menu ? <dialog ref={instructions} className="start-dialog" aria-label="Install Kito">
+      <h2>Install Kito</h2>
+      <p>{message}</p>
+      <form method="dialog"><button>Got it</button></form>
+    </dialog> : help && <p role="status">{message}</p>}
   </>;
 }
 

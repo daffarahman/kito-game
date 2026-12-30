@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useUpdates } from './useUpdates.js';
 import './offline.css';
 
@@ -15,9 +15,9 @@ export default function OfflineProvider({ children }) {
   const [pending, setPending] = useState(null);
   const [error, setError] = useState('');
   const [failed, setFailed] = useState(false);
-  const [prompt, setPrompt] = useState(null);
+  const installPrompt = useRef(null);
   const [installed, setInstalled] = useState(() =>
-    window.matchMedia('(display-mode: standalone)').matches || !!navigator.standalone);
+    window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone);
 
   const refresh = useCallback(async () => {
     if (!supported || !navigator.serviceWorker.controller) return;
@@ -39,8 +39,8 @@ export default function OfflineProvider({ children }) {
   const update = useUpdates(supported, refresh, setFailed);
   useEffect(() => {
     const update = () => { setOnline(navigator.onLine); refresh(); };
-    const onPrompt = (event) => { event.preventDefault(); setPrompt(event); };
-    const onInstalled = () => { setInstalled(true); setPrompt(null); };
+    const onPrompt = (event) => { event.preventDefault(); installPrompt.current = event; };
+    const onInstalled = () => { setInstalled(true); installPrompt.current = null; };
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     window.addEventListener('focus', update);
@@ -55,6 +55,15 @@ export default function OfflineProvider({ children }) {
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, [refresh]);
+
+  async function install() {
+    // A browser prompt can only be used once, even if the user dismisses it.
+    const event = installPrompt.current;
+    if (!event) return false;
+    installPrompt.current = null;
+    try { await event.prompt(); return true; }
+    catch { return false; }
+  }
 
   async function toggle(model) {
     const path = model.geometry;
@@ -86,8 +95,7 @@ export default function OfflineProvider({ children }) {
   else if (!catalog) status = 'Preparing Kito for offline play…';
 
   return <Offline.Provider value={{
-    online, saved, pending, toggle, error, status, catalog, installed, update,
-    install: prompt && (async () => { setPrompt(null); await prompt.prompt(); }),
+    online, saved, pending, toggle, error, status, catalog, installed, install, update,
   }}>
     {children}
     {update.show && <aside className="update-notice" aria-label="Kito update">

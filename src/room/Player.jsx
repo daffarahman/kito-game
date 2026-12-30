@@ -28,7 +28,7 @@ function sameHit(a, b) {
 }
 
 export default function Player({ input, preview, holder, zones, objects, onTarget, onAction, onLock, speaker,
-  seat, paused, sensitivity, carried, other, onStep, onLand, onStroke, onRest, solids, setDpr, graphics }) {
+  seat, paused, sensitivity, carried, other, onStep, onLand, onStroke, onRest, solids, setDpr, graphics, touch }) {
   const { camera, gl, scene, invalidate, size } = useThree();
   const draw = useWorkshopRenderer(graphics, setDpr);
   const ray = useMemo(() => new Raycaster(), []);
@@ -66,7 +66,8 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
   }, [physics, objects, carried, other, p]);
 
   useLayoutEffect(() => {
-    current.current = { seat, paused, sensitivity, onAction, onLock, carried, other, zones, objects, onStroke, onRest };
+    current.current = { seat, paused, sensitivity, onAction, onLock, carried, other, zones, objects, onStroke, onRest, touch };
+    if (touch) p.mouse.set(0, 0);
     if (paused || seat) {
       p.held.clear();
       p.stick.set(0, 0);
@@ -109,6 +110,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       invalidate();
     }
     function point(e, hover = false) {
+      if (current.current.touch) return;
       const rect = canvas.getBoundingClientRect();
       p.mouse.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
       // The room is rendered on demand. Moving over the same surface with
@@ -133,6 +135,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       const spot = seatTarget(hit, p.pose, p.tour?.residents);
       if (spot) return spot;
       const target = hit?.object ? targetAt(hit) : findTarget(ray.ray, state.zones, hit?.distance, p.tour?.cashierAsleep);
+      if (state.touch && target?.kind === 'laptop' && !state.carried && p.screen?.hidden) return null;
       const fit = nearestFit(p.sites, ray.ray, hit, physics.pose, p.shapes.get(state.carried?.key)?.size);
       return fit ? { ...target, fit } : target;
     }
@@ -191,7 +194,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
         depthScale: turned[2] / dimensions[2], direction: sight.direction.clone() };
     }
     function action(op, hit = pick()) {
-      if (op === 'use') {
+      if (op === 'use' && !current.current.touch) {
         const control = laptopTarget()?.closest('button, input, a, select, label');
         if (control) { control.click(); return; }
       }
@@ -200,6 +203,16 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     function down(e) {
       if (!active()) return;
+      // Touch starts a look gesture even on a movable object. The only
+      // interaction ray on touch is the one through the centre of the view.
+      if (current.current.touch || e.pointerType !== 'mouse') {
+        if (drag || e.button !== 0) return;
+        p.mouse.set(0, 0);
+        canvas.setPointerCapture(e.pointerId);
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lookOnly: true };
+        invalidate();
+        return;
+      }
       if (!locked()) point(e);
       const hit = pick();
       const { carried } = current.current;
@@ -268,10 +281,9 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
         invalidate();
         return;
       }
-      if (!active() || (gesture.moved && !gesture.grab)) return;
+      if (gesture.lookOnly || !active() || (gesture.moved && !gesture.grab)) return;
       point(e);
       action('use');
-      if (e.pointerType !== 'mouse') p.mouse.set(0, 0);
     }
     function leave(e) {
       if (!drag && !e.relatedTarget?.closest?.('.field-hud')) { p.mouse.set(0, 0); invalidate(); }
@@ -350,6 +362,12 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       return ray.intersectObject(node).find(hit => hit.object.userData.partId);
     };
     p.action = action;
+    p.confirmTarget = (op, expected) => {
+      // The player can keep walking or looking with their other thumb.
+      // Never pick up a replacement object under a stale button.
+      const hit = pick();
+      if (active() && sameHit(expected, hit)) action(op, hit);
+    };
     p.highlight = () => {
       const next = locked() && active() && !current.current.carried && !p.screen?.hidden
         ? laptopTarget()?.closest('button, input') : null;
@@ -505,7 +523,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     const anchor = p.prompt;
     const focus = cutting ? hit.object : carried ?? hit?.object ?? other;
-    if (anchor && focus) {
+    if (anchor && focus && !touch) {
       anchor.dataset.placed = 'true';
       if (painting || cutting) {
         // Keep the tool prompt off the jaws and the part during a stroke.

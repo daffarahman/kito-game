@@ -25,6 +25,8 @@ import { island, shelfSwitches, viewpoints } from './navigation.js';
 import { models } from '../../models/index.js';
 import { dispense, snackKey, stock } from './shop/stock.js';
 import { shopName } from './shop/layout.js';
+import { FullscreenButton } from '../ui/FullscreenButton.jsx';
+import { mobileDisplay } from '../ui/fullscreen.js';
 import './room.css';
 
 const Workbench = lazy(() => import('../workbench/Workbench.jsx'));
@@ -129,6 +131,7 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   const available = entry => online || saved.has(entry.model.geometry);
   const [failed, setFailed] = useState(false);
   const [aim, setAim] = useState(null);
+  const [touch, setTouch] = useState(mobileDisplay);
   const [locked, setLocked] = useState(false);
   const [layout, setLayout] = useState(() => scatterBoxes(readLayout(item)));
   const [standingPose, setStandingPose] = useState(null);
@@ -174,7 +177,8 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   const price = pack && !game.paints.owned.includes(pack.id) ? pack.price : 0;
   const openPack = price ? 'Open · ' + price + ' credits' : 'Open at bench';
   const unpack = pack && carried && atPaintBench(aim);
-  const action = unpack ? openPack : prompt(aim, carried, other);
+  const action = touch && !carried && aim?.kind === 'laptop' ? 'Open laptop'
+    : unpack ? openPack : prompt(aim, carried, other);
   const extra = carried && aim?.kind === 'sit' ? aim.control.action : pack ? (unpack || (!carried && pack === paintKit) ? '' : openPack) : special(focus, carried, reading);
   const [photoOpen, setPhotoOpen] = useState(false);
   const paused = failed || files || laptopOpen || photoOpen;
@@ -542,7 +546,7 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
       case 'photo':
         resumeLook.current = !!document.pointerLockElement;
         return setPhotoOpen(true);
-      case 'laptop': return say('Aim at a button on the screen');
+      case 'laptop': return touch ? setLaptopOpen(true) : say('Aim at a button on the screen');
     }
   }
   function act(op, hit) {
@@ -568,7 +572,7 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
       }
       case 'cut': return cut(hit);
       case 'use':
-        if (carried?.type === 'cutter' && hit?.slot) return say('Hold and drag down over the part');
+        if (carried?.type === 'cutter' && hit?.slot) return touch ? cut(hit) : say('Hold and drag down over the part');
         return use(hit);
       case 'special':
         if (hit?.kind === 'sit') return sit(hit);
@@ -595,19 +599,25 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
     onHome();
   }
 
-  const control = (op, key, text) => <button type="button" onClick={() => act(op, aim)}>
-    <kbd>{key}</kbd><span>{text}</span></button>;
+  const control = (op, key, text) => <button type="button" onClick={() => {
+    if (touch && (op === 'use' || op === 'special')) p.confirmTarget?.(op, aim);
+    else act(op, aim);
+  }}>
+    {key && <kbd>{key}</kbd>}<span>{text}</span></button>;
   const displayed = !carried && focus?.type === 'model' && displayArea(focus.item) === 'display';
   const title = cutting ? aim.slot.code + ' · ' + aim.object.item.model.parts[aim.slot.id].name
     : label(!carried && aim?.inside ? aim.inside : focus);
-  return <div className="studio" data-seated={!!seat} data-locked={locked}>
-    {!failed && <World {...{ item, objects, switches, aim, input, carried, other, seat, available, paintKit }}
+  return <div className="studio" data-seated={!!seat} data-locked={locked} data-touch={touch}
+    onPointerDownCapture={event => {
+      setTouch(event.pointerType !== 'mouse' || mobileDisplay());
+    }}>
+    {!failed && <World {...{ item, objects, switches, aim, input, carried, other, seat, available, paintKit, touch }}
       bins={seat === 'build' ? { trays, active: tray } : null} progress={stroke} page={page}
       paused={paused} speaker={dialogue?.person} sensitivity={prefs.sensitivity} graphics={prefs} onAction={act} onTarget={setAim} onLock={setLocked}
       onRest={saveRest} onStroke={setStroke} onStep={() => play('step')} onLand={() => play('land')} onError={() => setFailed(true)} />}
     {!building && <main className="field-hud" aria-label="Kito workshop">
       <div hidden className="visitor-bubble" role="status" ref={node => { p.bubble = node; }} />
-      {!failed && <Laptop {...{ input, prefs, setPrefs, game, onImport, groups, onAdd, onUpdate, available }}
+      {!failed && <Laptop {...{ input, touch, prefs, setPrefs, game, onImport, groups, onAdd, onUpdate, available }}
         expanded={laptopOpen} onExpand={setLaptopOpen}
         onEmptyTrash={clearBins} onTidy={tidy} kitRecovery={kitRecovery}
         current={item} onReturnPaintBoxes={returnPaintBoxes} onRestorePaint={restorePaintTools} onGather={gather} onRecover={() => {
@@ -619,7 +629,7 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
           take(keyFor(entry, 'box'));
         }} />}
       {!busy && <div className="reticle" ref={node => { p.reticle = node; }}
-        data-brush={carried?.type === 'brush'} data-active={!!(aim?.object || aim?.control)} />}
+        data-brush={carried?.type === 'brush'} data-active={!!(aim?.object || aim?.control || (!carried && action))} />}
       {!busy && <div className="fit-marker" hidden ref={node => { p.marker = node; }} />}
       {failed && <div className="field-error">The room needs WebGL. Choose a kit to build with the keyboard.
         <select aria-label="Kit" value={item.id} onChange={e => open(game.collection.find(entry => entry.id === e.target.value))}>
@@ -632,36 +642,40 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
       {(notice || imported) && <div className="import-notice hud-text" role="status">{imported ? 'Collection imported' : notice}</div>}
       {!busy && <>
         <div className="field-top hud-text">
+          {!locked && <FullscreenButton compact />}
           {other && <button onClick={() => act('swap', aim)}>Left · {label(other)}</button>}
           <button hidden ref={node => { p.zoomLabel = node; }} aria-label="Reset zoom" title="Reset zoom (0)"
             onClick={() => p.resetZoom?.()} />
           {!displayed && selected && (focus?.type === 'sprue' || cutting || focus?.type === 'part' || focus?.type === 'model') &&
             <span>{selected.kit.fitted.length}/{selected.model.partIds.length} fitted{sections > 1 && ' · ' + sections + ' sections'}</span>}
         </div>
-        {focus && <div className="object-prompt" data-reading={reading} ref={node => { p.prompt = node; }}>
-          {reading ? <div>
-            {control('prev', 'Z', 'Previous')}{control('next', 'C', 'Next')}
-            {control('special', 'X', 'Close')}{control('use', 'E', carried ? 'Place' : 'Pick up')}
-          </div> : <>
-          {!displayed && <strong>{title}</strong>}
-          {pack && <small>{FINISHES[pack.jars[0].finish].label} · {Math.round(pack.jars[0].opacity * 100)}% opacity
-            {' · '}{price ? game.paints.credits + ' left' : pack === paintKit ? 'At bench' : 'Owned'}</small>}
-          {carried?.type === 'brush' && !carried.load && aim?.object?.type !== 'paint' && <small>Dip into a jar, then tap a fitted part</small>}
-          {!carried && focus.type === 'paint' && <small>Take a brush from the pot to paint</small>}
-          {hint && <small>{hint}</small>}
-          {!cutting && focus.type === 'sprue' && !carried && <small>Use the orange cutter to free parts</small>}
-          {!cutting && carried?.type === 'cutter' && !aim?.object && <small>Aim at a sprue part</small>}
-          <div>{cutting ? <span className="cut-meter" style={{ '--cut': stroke * 100 + '%' }}>{action}</span>
-            : connection?.ready ? control('special', 'X / E', 'Fit to ' + sprues(selected.model).codes[connection.site.to])
-            : <>{control('use', 'E', action)}{extra && control('special', 'X', extra)}</>}</div>
-          </>}
-        </div>}
-        <div className="field-bottom hud-text">
-          {standingPose && control('stand', 'Space', 'Stand up')}
-          {carried && <>{control('throw', 'T', 'Throw')}{control('rotate', 'R', 'Turn')}{control('tilt', 'V', 'Tilt')}</>}
-          {(carried || other) && control('swap', 'Q', 'Swap hands')}
-          {other && carried && control('both', 'G', 'Drop both')}
-          {!focus && action && control('use', 'E', action)}
+        <div className="room-actions">
+          {focus && <div key={focus.key} className="object-prompt" data-reading={reading} ref={node => { p.prompt = node; }}>
+            {reading ? <div>
+              {control('prev', 'Z', 'Previous')}{control('next', 'C', 'Next')}
+              {control('special', 'X', 'Close')}{control('use', 'E', carried ? 'Place' : 'Pick up')}
+            </div> : <>
+            {!displayed && <strong>{title}</strong>}
+            {pack && <small>{FINISHES[pack.jars[0].finish].label} · {Math.round(pack.jars[0].opacity * 100)}% opacity
+              {' · '}{price ? game.paints.credits + ' left' : pack === paintKit ? 'At bench' : 'Owned'}</small>}
+            {carried?.type === 'brush' && !carried.load && aim?.object?.type !== 'paint' && <small>Dip into a jar, then aim at a fitted part</small>}
+            {!carried && focus.type === 'paint' && <small>Take a brush from the pot to paint</small>}
+            {hint && <small>{hint}</small>}
+            {!cutting && focus.type === 'sprue' && !carried && <small>Use the orange cutter to free parts</small>}
+            {!cutting && carried?.type === 'cutter' && !aim?.object && <small>Aim at a sprue part</small>}
+            <div>{cutting && touch ? control('use', '', 'Cut ' + aim.slot.code)
+              : cutting ? <span className="cut-meter" style={{ '--cut': stroke * 100 + '%' }}>{action}</span>
+              : connection?.ready ? control('special', 'X / E', 'Fit to ' + sprues(selected.model).codes[connection.site.to])
+              : <>{control('use', 'E', action)}{extra && control('special', 'X', extra)}</>}</div>
+            </>}
+          </div>}
+          <div className="field-bottom hud-text">
+            {standingPose && control('stand', 'Space', 'Stand up')}
+            {carried && <>{control('throw', 'T', 'Throw')}{control('rotate', 'R', 'Turn')}{control('tilt', 'V', 'Tilt')}</>}
+            {(carried || other) && control('swap', 'Q', 'Swap hands')}
+            {other && carried && control('both', 'G', 'Drop both')}
+            {!focus && action && control('use', 'E', action)}
+          </div>
         </div>
         <Stick input={input} />
       </>}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { validateBytes } from 'gltf-validator';
+import sharp from 'sharp';
 
 // Validate source geometry as well as shipped assets. The loader tests also
 // decode Meshopt streams, which the structural validator cannot inspect.
@@ -35,6 +36,16 @@ for (const path of [...Object.keys(shell), ...Object.keys(kits)]) {
   }
 }
 assert.ok(shell['/index.html'] && shell['/manifest.webmanifest']);
+const { icons } = JSON.parse(readFileSync('dist/manifest.webmanifest'));
+const html = readFileSync('dist/index.html', 'utf8');
+for (const [, sizes, src] of html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*sizes="([^"]+)"[^>]*href="([^"]+)"/g)) {
+  icons.push({ sizes, src });
+}
+for (const { src, sizes } of icons) {
+  assert.ok(shell[src], 'Missing offline icon ' + src);
+  const { width, height } = await sharp('dist' + src).metadata();
+  assert.equal(sizes, width + 'x' + height, src);
+}
 assert.equal(globSync('dist/**/*.glb').length, models.filter(f => !f.endsWith('source.glb')).length);
 console.log(`${models.length} GLBs validated. Offline install ${shared} bytes including ${geometry} bytes of GLBs. Optional kits ${downloads} bytes.`);
 assert.ok(shared <= 7_500_000, 'Offline install exceeds 7.5 MB');

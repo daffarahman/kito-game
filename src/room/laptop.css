@@ -19,8 +19,6 @@
   --icon: 74px;
   --target: 34px;
 }
-.field-hud .laptop-open { position: absolute; inset: 0; width: 100%; opacity: 0; }
-.laptop-ui:has(.laptop-open:focus-visible) { outline: 4px solid white; }
 .kit-dialog.laptop-panel {
   width: min(100vw, 1000px);
   height: min(100dvh, 680px);
