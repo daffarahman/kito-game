@@ -6,11 +6,14 @@ import { at, offset, targetAt, tiltedPose, tiltedSize } from './sandbox.js';
 import { approachFit, nearestFit } from './fitting.js';
 import { frameBudget, renderDpr } from '../render/quality.js';
 import { listenForPinch, roomZoomLimit, wheelScale, zoomKey, zoomRoom } from '../render/zoom.js';
-import { useWorkshopRenderer } from '../render/useWorkshopRenderer.js';
+import { renderPhoto, useWorkshopRenderer } from '../render/useWorkshopRenderer.js';
+import { seatTarget } from './playerSeats.js';
+import { visitorHeight } from './visitors/seating.js';
+import { tripodCamera } from './tripod.js';
 import { createPhysics, physicsReady } from './physics.js';
 import { placePrompt } from './prompts.js';
 import { projectLaptop } from './Laptop.jsx';
-import { clearBrushAim, createHands, needsSupport } from './hands.js';
+import { clearBrushAim, createHands, cutterPose, needsSupport } from './hands.js';
 
 const clampPitch = n => MathUtils.clamp(n, -1.49, 1.28);
 const keys = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -24,9 +27,9 @@ function sameHit(a, b) {
   return a === b || (a?.object && a.object === b?.object && a.slot === b.slot && a.inside === b.inside);
 }
 
-export default function Player({ input, preview, holder, zones, objects, onTarget, onAction, onLock,
+export default function Player({ input, preview, holder, zones, objects, onTarget, onAction, onLock, speaker,
   seat, paused, sensitivity, carried, other, onStep, onLand, onStroke, onRest, solids, setDpr, graphics }) {
-  const { camera, gl, invalidate, size } = useThree();
+  const { camera, gl, scene, invalidate, size } = useThree();
   const draw = useWorkshopRenderer(graphics, setDpr);
   const ray = useMemo(() => new Raycaster(), []);
   const reduced = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)'), []);
@@ -121,13 +124,19 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       const state = current.current;
       ray.setFromCamera(p.mouse, camera);
       const hit = physics.cast(ray.ray);
-      if (!state.carried && hit?.object && p.tour?.obscures(ray.ray, hit.distance)) return null;
+      if (!state.carried && p.tour) {
+        const visitor = p.tour.target(ray.ray, hit?.distance);
+        if (visitor) return visitor;
+        if (hit?.object && hit.distance > 4.5 && p.tour.obscures(ray.ray, hit.distance)) return null;
+      }
       if (hit?.object?.shop && hit.distance > 3.65) return null;
-      const target = hit?.object ? targetAt(hit) : findTarget(ray.ray, state.zones, hit?.distance);
+      const spot = seatTarget(hit, p.pose, p.tour?.residents);
+      if (spot) return spot;
+      const target = hit?.object ? targetAt(hit) : findTarget(ray.ray, state.zones, hit?.distance, p.tour?.cashierAsleep);
       const fit = nearestFit(p.sites, ray.ray, hit, physics.pose, p.shapes.get(state.carried?.key)?.size);
       return fit ? { ...target, fit } : target;
     }
-    function sample(obj, second = false) {
+    function sample(obj, second = false, aim = p.strokeTarget ?? target.current) {
       const bulky = second && needsSupport(obj, p);
       const cursor = second ? new Vector2(-0.62, bulky ? -0.32 : -0.45) : p.mouse;
       ray.setFromCamera(cursor, camera);
@@ -147,7 +156,6 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       let pose = at(v.x, Math.max(0.02, v.y - turned[1] / 2), v.z, yaw);
       if (goal && distance > hit.distance - 0.25) pose.y = Math.max(pose.y, goal.y + 0.042);
       pose = tiltedPose(pose, pitch, dimensions[1], turned[1]);
-      const gate = p.strokeTarget ?? (target.current?.slot ? target.current : null);
       if (obj.type === 'brush' && !second) {
         const stroke = p.dab;
         const t = stroke ? (performance.now() - stroke.start) / 440 : 1;
@@ -171,9 +179,9 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
           (aiming ? p.pose.yaw : yaw) + 1.03, 0, 'YXZ'));
         const base = new Vector3(0, -obj.size[1] / 2, obj.size[2] / 2).applyQuaternion(q).add(tip);
         pose = { ...at(base.x, base.y, base.z, yaw), q: q.toArray() };
-      } else if (!second && isCutter(obj) && gate) {
-        const { object, slot } = gate;
-        pose = offset(physics.pose(object), slot.x, 0.048 + (1 - (p.stroke || 0)) * 0.076, slot.z - slot.d * 0.36 + 0.149);
+      } else if (!second && isCutter(obj) && aim?.slot) {
+        const { object, slot } = aim;
+        pose = cutterPose(physics.pose(object), slot, camera, p.stroke);
       } else if (!second && isCutter(obj)) {
         const side = new Vector3(Math.min(0.16, camera.aspect * 0.16), -0.12, -0.6)
           .applyQuaternion(camera.quaternion).add(camera.position);
@@ -270,12 +278,18 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     function keydown(e) {
       if (!active() || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,select,textarea')) return;
+      if (e.code === 'Space' && p.pose.stop) {
+        e.preventDefault();
+        if (!e.repeat) action('stand');
+        return;
+      }
       const factor = zoomKey(e);
       if (factor !== undefined) {
         e.preventDefault();
         zoom(factor, p.mouse);
       } else if (keys.includes(e.code)) {
         e.preventDefault();
+        if (p.pose.stop && e.repeat && e.code.startsWith('Key')) return;
         p.mouse.set(0, 0);
         p.held.add(e.code);
         invalidate();
@@ -318,7 +332,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       [canvas, 'wheel', wheel], [canvas, 'contextmenu', context],
     ];
     canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. E to pick up or place, X to open. Plus and minus to zoom, 0 to reset.');
+    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. E to sit, talk, pick up or place. X to sit while carrying. Space to stand. X to open. Plus and minus to zoom, 0 to reset.');
     for (const [node, event, handler] of events) node.addEventListener(event, handler);
     const stopPinch = listenForPinch(canvas, zoom, () => {
       reset();
@@ -352,18 +366,19 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       if (current.current.seat === 'paint') return physics.cast(ray.ray)?.object?.jar;
       return holder.current && ray.intersectObject(holder.current).find(hit => hit.object.name === 'tray')?.object.userData.tray;
     };
-    p.capture = () => {
+    p.capture = source => {
       const visible = hands.group.visible;
       hands.group.visible = false;
-      try { return draw(); }
-      finally { hands.group.visible = visible; invalidate(); }
+      try {
+        return source === 'tripod' ? renderPhoto(gl, scene, tripodCamera(), graphics) : draw();
+      } finally { hands.group.visible = visible; invalidate(); }
     };
     return () => {
       stopPinch();
       reset();
       for (const [node, event, handler] of events) node.removeEventListener(event, handler);
     };
-  }, [p, gl, camera, draw, holder, ray, invalidate, onLock, physics, hands]);
+  }, [p, gl, scene, camera, draw, graphics, holder, ray, invalidate, onLock, physics, hands]);
 
   useFrame((_, delta) => {
     const level = graphics.resolution ? undefined : budget(delta, animating.current);
@@ -377,8 +392,12 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       pose.yaw += (key('ArrowLeft') - key('ArrowRight')) * 1.88 * dt / p.zoom;
       pose.pitch = clampPitch(pose.pitch + (key('ArrowUp') - key('ArrowDown')) * 1.52 * dt / p.zoom);
       const x = pose.x, z = pose.z;
-      walk(pose, key('KeyD') - key('KeyA') + p.stick.x, key('KeyW') - key('KeyS') - p.stick.y, dt * 2.18);
-      distance = Math.hypot(x - pose.x, z - pose.z);
+      const right = key('KeyD') - key('KeyA') + p.stick.x;
+      const forward = key('KeyW') - key('KeyS') - p.stick.y;
+      if (pose.stop) {
+        if (right || forward) current.current.onAction('stand');
+      } else walk(pose, right, forward, dt * 2.18);
+      if (right || forward) distance = Math.hypot(x - pose.x, z - pose.z);
       travel.current += distance;
       if (travel.current > 0.69) { travel.current = 0; onStep(); }
       animating.current = true;
@@ -386,21 +405,35 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     const goal = seat ? seats[seat] : pose;
     const aspect = size.width / size.height;
+    // Frame their face above the dialogue without moving the player or
+    // overwriting the view they were using before the conversation.
+    let heading = goal.yaw, pitch = goal.pitch, zoom = seat ? 1 : p.zoom;
+    if (speaker) {
+      const { x, z, yaw, height, sleep = 0 } = speaker;
+      const offset = speaker.cat ? 0.14 - speaker.sit * 0.09 : -0.62 * sleep;
+      const dx = x - pose.x + Math.sin(yaw) * offset;
+      const dz = z - pose.z + Math.cos(yaw) * offset;
+      const dy = visitorHeight(speaker) - 0.09 * height - (pose.y ?? 1.53);
+      const range = Math.hypot(dx, dz);
+      zoom = MathUtils.clamp(Math.hypot(range, dy) * (speaker.cat ? 1.09 : 0.72), 1, speaker.cat ? 4 : 2.6);
+      heading = Math.atan2(-dx, -dz);
+      pitch = clampPitch(Math.atan2(dy, range) - (speaker.cat ? 0.29 : aspect < 1 ? 0.24 : 0.2) / zoom);
+    }
     const fov = seat ? Math.min(115, Math.max(52, MathUtils.radToDeg(2 * Math.atan(0.61 / aspect))))
       : aspect < 1 ? 72 : 56;
     const blend = reduced.matches || !p.ready ? 1 : 1 - Math.exp(-dt * 15);
     p.ready = true;
     const yaw = camera.rotation.y;
-    const next = yaw + Math.atan2(Math.sin(goal.yaw - yaw), Math.cos(goal.yaw - yaw));
+    const next = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw));
     const mix = (a, b) => {
       if (Math.abs(a - b) < 0.00075) return b;
       if (blend !== 1) { animating.current = true; invalidate(); }
       return MathUtils.lerp(a, b, blend);
     };
-    camera.rotation.set(mix(camera.rotation.x, goal.pitch), mix(yaw, next), 0, 'YXZ');
+    camera.rotation.set(mix(camera.rotation.x, pitch), mix(yaw, next), 0, 'YXZ');
     camera.position.set(mix(camera.position.x, goal.x), mix(camera.position.y, goal.y ?? 1.53), mix(camera.position.z, goal.z));
     camera.fov = mix(camera.fov, fov);
-    camera.zoom = mix(camera.zoom, seat ? 1 : p.zoom);
+    camera.zoom = mix(camera.zoom, zoom);
     if (p.zoomLabel && p.zoomLabel.dataset.zoom !== String(p.zoom)) {
       p.zoomLabel.dataset.zoom = p.zoom;
       p.zoomLabel.hidden = p.zoom === 1;
@@ -413,22 +446,24 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     p.highlight?.();
 
     const targets = new Map();
-    const aimed = !paused && !seat && p.sites.length ? p.peek() : null;
+    const aimed = !paused && !seat && (p.sites.length || isCutter(carried)) ? p.strokeTarget ?? p.peek() : null;
+    const cutting = isCutter(carried) && aimed?.slot;
+    const takingPart = isCutter(carried) && aimed?.object?.type === 'part' && !other;
     const fit = aimed?.fit;
     if (preview.current) preview.current.visible = false;
     for (const obj of [carried, other]) {
       if (!obj || seat) continue;
-      const { pose: hand, footprint, depthScale } = p.sample(obj, obj === other);
+      const { pose: hand, footprint, depthScale } = p.sample(obj, obj === other, aimed);
       const aligning = obj === carried && fit?.aligned;
       targets.set(obj.key, aligning ? approachFit(fit, hand.yaw, hand.q, p.shapes.get(obj.key)?.size) : hand);
-      if (!aligning && obj === carried && footprint && preview.current && !p.strokeTarget) {
+      if (!aligning && obj === carried && footprint && preview.current && !cutting && !takingPart) {
         preview.current.visible = true;
         preview.current.position.copy(footprint);
         preview.current.rotation.y = footprint.yaw;
         preview.current.scale.z = depthScale;
       }
     }
-    physics.slideDoor(dt, pose, p.tour?.people ?? []);
+    physics.slideDoor(dt, pose, p.tour?.residents ?? []);
     p.tour?.carry(targets);
     const moving = physics.step(dt, targets, onLand);
     if (moving || wasMoving.current) physics.render(p.nodes);
@@ -469,18 +504,17 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       }
     }
     const anchor = p.prompt;
-    const focus = hit?.slot && isCutter(carried) ? hit.object : carried ?? hit?.object ?? other;
+    const focus = cutting ? hit.object : carried ?? hit?.object ?? other;
     if (anchor && focus) {
       anchor.dataset.placed = 'true';
-      const pos = physics.pose(focus);
-      const onTable = !carried && !focus.rack && !focus.shelf && (focus.type === 'box' || focus.type === 'model');
-      if (painting) {
-        // The grip can be completely outside the magnified view.
+      if (painting || cutting) {
+        // Keep the tool prompt off the jaws and the part during a stroke.
         anchor.dataset.side = 'edge';
-        anchor.style.transform = 'translate3d(calc(50vw - 50%), 10px, 0)';
+        const top = cutting && p.mouse.y > 0.45 ? 'calc(100dvh - 100% - 10px)' : '10px';
+        anchor.style.transform = 'translate3d(calc(50vw - 50%), ' + top + ', 0)';
       } else {
-        placePrompt(anchor, size, camera, pos, p.shapes.get(focus.key)?.size ?? focus.size,
-          isCutter(carried) ? hit?.slot : null, onTable, p.bubble);
+        const onTable = !carried && !focus.rack && !focus.shelf && (focus.type === 'box' || focus.type === 'model');
+        placePrompt(anchor, size, camera, physics.pose(focus), p.shapes.get(focus.key)?.size ?? focus.size, onTable, p.bubble);
       }
     }
     if (!sameHit(target.current, hit)) { target.current = hit; onTarget(hit); }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Object3D, PerspectiveCamera, Vector3 } from 'three';
-import { clearBrushAim, createHands } from '../src/room/hands.js';
+import { Box3, Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
+import { clearBrushAim, createHands, cutterPose } from '../src/room/hands.js';
 
 const box = { key: 'kit', type: 'box', size: [0.72, 0.164, 0.4] };
 const cutter = { key: 'tool', type: 'cutter', size: [0.15, 0.035, 0.31] };
@@ -49,6 +49,43 @@ function setup(t) {
   }
   return { camera, player, right, left, frame };
 }
+
+test('the cutter and sleeve leave the selected sprue part visible while zooming and squeezing', t => {
+  const { camera, player, right, frame } = setup(t);
+  const tool = player.nodes.get(cutter.key);
+  const slot = { x: 0, z: 0, d: 0.32 / 3 };
+  const tray = { x: 0, y: -0.019, z: 0 };
+  const ray = new Raycaster();
+  // Conservative bounds in cutter coordinates for both open and closed poses.
+  const jaws = new Box3(new Vector3(-0.03, 0, -0.149), new Vector3(0.03, 0.036, -0.01));
+  const handles = new Box3(new Vector3(-0.08, 0, -0.01), new Vector3(0.08, 0.036, 0.16));
+  for (const [pitch, zoom] of [[0.36, 1], [0.57, 4], [0.8, 8]]) {
+    camera.zoom = zoom;
+    camera.rotation.x = -pitch;
+    camera.position.set(0, 0.7, 0.7 / Math.tan(pitch));
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    ray.setFromCamera({ x: 0, y: 0 }, camera);
+    ray.far = camera.position.length();
+    for (let i = 0; i < 16; i++) {
+      tray.yaw = i * Math.PI / 8;
+      tray.q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tray.yaw).toArray();
+      for (const stroke of [0, 0.75, 1]) {
+        const pose = cutterPose(tray, slot, camera, stroke);
+        tool.position.copy(pose);
+        tool.quaternion.fromArray(pose.q);
+        tool.updateMatrixWorld();
+        player.stroke = stroke;
+        frame(cutter);
+        right.updateWorldMatrix(true, false);
+        const local = ray.ray.clone().applyMatrix4(tool.matrixWorld.clone().invert());
+        const view = 'angle ' + i + ', zoom ' + zoom + ', stroke ' + stroke;
+        assert.ok(!local.intersectsBox(jaws) && !local.intersectsBox(handles), view);
+        assert.equal(ray.intersectObject(right).length, 0, view);
+      }
+    }
+  }
+});
 
 test('both palms support a box until the left hand has its own tool', t => {
   const { player, right, left, frame } = setup(t);

@@ -53,8 +53,8 @@ export default defineConfig({
         if (/(^|\/)kit-[^/]+\.glb$/.test(file)) kits['/' + file] = { bytes: data.length, integrity };
         else shell['/' + file] = integrity;
       }
-      const version = createHash('sha256').update(JSON.stringify({ shell, kits })).digest('hex').slice(0, 16);
       const worker = readFileSync('src/offline/worker.js', 'utf8');
+      const version = createHash('sha256').update(worker).update(JSON.stringify({ shell, kits })).digest('hex').slice(0, 16);
       writeFileSync(join(dir, 'sw.js'),
         'const { version, shell, kits } = ' + JSON.stringify({ version, shell, kits }) + ';\n' + worker);
     },

@@ -1,27 +1,31 @@
-import { MathUtils, Vector3 } from 'three';
-import { island, photo } from '../navigation.js';
-import { clerk, counter, returns, shop, shopName, specialtyRacks, storeBin } from '../shop/layout.js';
+import { Box3, MathUtils, Ray, Vector3 } from 'three';
+import { bin, collection, island, loungeMats, photo, workshopCamp } from '../navigation.js';
+import { clerk, counter, gear, mats, miniRack, returns, shop, shopName, specialtyRacks, storeBin } from '../shop/layout.js';
 import { around, clear, distance, route, visible } from './routes.js';
-import { handleBreak, planBreak, updateBreak } from './snacks.js';
+import { cashierSeat, findSeat, seats, sit, visitorHeight } from './seating.js';
+import { handleBreak, mealDuration, planBreak, updateBreak } from './snacks.js';
+import { chatWithCat } from './cat.js';
+import { startDialogue } from './dialogue.js';
 
 const starts = [
   // x, z, heading, height, walking speed
   [2.04, -1.58, -0.49, 1.69, 1.05],
-  [-2.64, -5.12, 0.32, 1.81, 1.16],
+  [-2.34, -4.29, 0.32, 1.81, 1.16],
   [5.14, -5.64, Math.PI, 1.64, 0.96],
   [5.65, 2.95, -1.8, 1.76, 1.1],
 ];
 const bench = { x: island.bench, y: 0.94, z: 0 };
 const shoppers = [
   [11.3, 2.12, Math.PI, 1.72, 1.12],
-  [16.3, -1.42, -1.32, 1.82, 1.19],
-  [clerk.x, clerk.z, -Math.PI / 2, clerk.height, 1],
+  [15.96, 0.36, -1.32, 1.82, 1.19],
 ];
+export const clerkIdleTime = 180;
 const shopStops = [
-  { id: 'clerk', x: 16, z: clerk.z, look: { ...clerk, y: 1.64 } },
+  { id: 'clerk', x: counter.x - 1.18, z: clerk.z, look: { ...clerk, y: 1.64 } },
   { id: 'snack', x: 12.85, z: 6.12, look: { x: 13, y: 1.16, z: 7.35 } },
   { id: 'catalog', x: 10.16, z: -4.45, look: { x: 10.24, y: 1.3, z: -5.49 } },
-  { id: 'stock', x: 18.26, z: -2, look: { x: 19.43, y: 1.5, z: -2.28 } },
+  { id: 'mini', x: miniRack.x, z: miniRack.z + 1.02, look: { ...miniRack, y: 1.3 } },
+  { id: 'camp', x: 17.22, z: -0.45, look: { ...gear, y: 1.5 } },
   ...specialtyRacks.map(({ x, z, side }) => ({ id: 'stock', x, z: z + side * 1.23, look: { x, y: 1.31, z } })),
 ];
 const stations = [
@@ -31,15 +35,42 @@ const stations = [
   { id: 'tools', x: 3.69, z: 0.22, look: { x: 2.58, y: 1.08, z: 0.12 } },
 ];
 
+// Each pair browses its own room between visits to the sleeping bags.
+function camp(bags, stops, extra = []) {
+  const beds = [...bags, ...extra].map(mat => {
+    const { x, z, yaw = 0 } = mat;
+    return { ...mat, mat, yaw, look: { x: x + 2 * Math.sin(yaw), z: z + 2 * Math.cos(yaw), y: 0.4 } };
+  });
+  return beds.slice(0, bags.length).map((bed, index) => ({ bed, index, beds, stops }));
+}
+const workshopStops = [
+  ...stations,
+  { id: 'display', x: collection.display, z: collection.z + 1.52, look: { x: collection.display, z: collection.z, y: 1.18 } },
+  { id: 'shelf', x: collection.shelf, z: collection.z + 1.52, look: { x: collection.shelf, z: collection.z, y: 1.37 } },
+  { id: 'returns', x: returns.x, z: returns.z - 1.23, look: { ...returns, y: returns.top } },
+];
+const campers = [...camp(mats, shopStops), ...camp(workshopCamp.mats, workshopStops, loungeMats)];
+const visitors = [
+  ...starts, ...shoppers,
+  ...campers.map(({ bed, index }) => [bed.x, bed.z, 0, index ? 1.67 : 1.78, 1.1]),
+  [clerk.x, clerk.z, -Math.PI / 2, clerk.height, 1],
+];
+const names = ['Mika', 'Ren', 'Aya', 'Jo', 'Nina', 'Leo', 'Yui', 'Ken', 'Emi', 'Tom', 'Cashier'];
+
 export function interests(objects, carried, other) {
   const stops = [...stations], clutter = [], goods = [];
-  let binFull = false;
+  const fullBins = new Set();
   for (const o of objects) {
     if (o === carried || o === other) continue;
     const { x, y, z } = o.pos;
-    if (o.empty && Math.abs(x - storeBin.x) < storeBin.radius && Math.abs(z - storeBin.z) < storeBin.radius &&
-      y > storeBin.height - 0.19 && y < storeBin.height + 0.2) binFull = true;
-    if (y < 0.35 && o.size[0] > 0.25) clutter.push(around(o.pos, o.size[0] / 2 + 0.33));
+    if (o.empty) for (const b of [bin, storeBin]) {
+      if (Math.abs(x - b.x) < b.radius && Math.abs(z - b.z) < b.radius &&
+        y > b.height - 0.19 && y < b.height + 0.2) fullBins.add(b);
+    }
+    if (y < 0.35 && o.size[0] > 0.25) {
+      const radius = o.type === 'cardboard' ? Math.hypot(o.size[0], o.size[2]) / 2 : o.size[0] / 2;
+      clutter.push(around(o.pos, radius + 0.33));
+    }
     if (o.carry) goods.push(o);
     if (o.type === 'sample' && y >= 1 && x < counter.x - 1) {
       stops.push({ id: o.key, object: o, x, z: z + 1.14, look: { x, y: y + 0.12, z } });
@@ -57,14 +88,17 @@ export function interests(objects, carried, other) {
     }
   }
   if (objects.some(o => o.shop)) stops.push(...shopStops);
-  return { stops, clutter, goods, binFull };
+  return { stops, clutter, goods, fullBins };
 }
 
 function remarks(kind, o) {
   const car = o?.item?.model.category === 'car';
   const name = o?.item?.name || o?.item?.model.name;
   switch (kind) {
+    case 'pet': return ['Hey, little one.', 'There you are!', 'Hi, sweetie.'];
     case 'greet': return ['Hey! Welcome to ' + shopName + '.', 'Hi! I built that yellow Z.', 'Hey! Working on a kit?', 'Hi! Have a look around.'];
+    case 'mini': return ['That one fits in my pocket!', 'I’m collecting the whole series.'];
+    case 'camp': return ['That tent looks comfy.', 'I could use a nap.'];
     case 'stock': return ['Another one for the workbench?', 'I like the box art.'];
     case 'sample': return ['That paint job came out great.', 'I want to build one of these.'];
     case 'catalog': return ['I kept this issue for the paint guide.', 'Love that cover.'];
@@ -99,46 +133,91 @@ const angle = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = MathUtils.clamp;
 
-export function createTour(random = Math.random, physics) {
+export function createTour(random = Math.random, physics, cat = null) {
   const pick = list => list[Math.floor(random() * list.length)];
-  const people = (physics ? [...starts, ...shoppers] : starts).map(([x, z, yaw, height, pace], i) => ({
-    x, z, yaw, height, pace, phase: i * 1.7, speed: 0, tilt: 0, glance: 0, lean: 0,
-    path: [], wait: 0, blocked: 0, react: 0, flinch: 0, visible: false,
+  const people = (physics ? visitors : starts).map(([x, z, yaw, height, pace], i) => ({
+    name: names[i], x, z, yaw, height, pace, phase: i * 1.7, speed: 0, tilt: 0, glance: 0, lean: 0,
+    path: [], wait: 0, sit: 0, lowered: 0, blocked: 0, react: 0, flinch: 0, visible: false,
   }));
+  const residents = cat ? [...people, cat] : people;
   const attendant = physics && people.at(-1);
   if (physics) {
+    people[0].nextSeat = 13;
+    people[0].preferredSeat = seats.length - 1;
+    people[2].nextSeat = 4;
+    people[2].preferredSeat = 6;
     people[4].nextTrip = 0;
     people[5].nextTrip = 14;
     if (physics.tossSnack) {
-      for (const [i, product, delay] of [[5, 0, 0], [3, 1, 0], [1, 2, 25], [4, 3, 44]]) {
+      for (const [i, product, delay] of [[5, 0, 0], [3, 1, 0], [1, 2, 10], [4, 3, 44]]) {
         people[i].product = product;
         people[i].nextBreak = delay;
       }
     }
+    for (const [i, camper] of campers.entries()) {
+      const p = people[starts.length + shoppers.length + i];
+      p.camping = camper;
+      p.rest = 1;
+      p.sleep = camper.bed.rest === 'sleep' ? 1 : 0;
+      p.stop = camper.bed;
+      p.yaw = p.stop.yaw;
+      p.wait = 36 + camper.index * 10;
+      p.nextRest = 57 + camper.index * 12;
+    }
     attendant.clerk = true;
+    attendant.rest = attendant.sleep = 0;
+    attendant.lastInteraction = 0;
   }
-  let time = 0, speech = null, nextChat = 0, lastLine;
+  let time = 0, speech = null, nextChat = 0, lastLine, speaker = null;
   function speak(person, kind, object, priority) {
+    if (speaker) return;
     const lines = remarks(kind, object);
     const text = pick(lines.filter(line => line !== lastLine)) ?? lines[0];
     lastLine = text;
     speech = { person, text, priority, until: time + 3.6 };
     nextChat = time + 6.5 + random() * 3;
   }
+  function wakeClerk() {
+    if (attendant) attendant.lastInteraction = time;
+  }
+  function talk(person = attendant, wakeNow = false) {
+    if (speaker || !residents.includes(person)) return null;
+    speaker = person;
+    speech = null;
+    if (person.cat) return chatWithCat(person);
+    person.comment = null;
+    if (person.clerk && person.sleep <= 0.3) wakeClerk();
+    return startDialogue(person, time, random, () => {
+      if (person.clerk) wakeClerk();
+      else {
+        person.awake = true;
+        person.wait = Math.max(person.wait, 6);
+      }
+    }, wakeNow);
+  }
+  function endTalk() {
+    if (speaker?.clerk && speaker.lastInteraction > time - clerkIdleTime) wakeClerk();
+    speaker = null;
+    nextChat = time + 2;
+  }
   function greet(player) {
+    wakeClerk();
     attendant.focus = player;
     attendant.react = time + 3.6;
     speak(attendant, 'greet', null, 4);
   }
   function react(kind, object, point, person) {
+    if (speaker && person === speaker) return;
+    if (person?.clerk) wakeClerk();
     const thrown = kind === 'hit' || kind === 'miss';
     const priority = thrown ? 3 : ['complete', 'display'].includes(kind) ? 2 : 1;
     if (!thrown && speech && (speech.priority > priority || (speech.priority === priority && speech.until > time + 2.35))) return;
     if (!person) {
       const score = p => distance(p, point) + (p.visible ? 0 : 4);
-      person = people.filter(p => !p.clerk && !p.parcel && !p.snack && distance(p, point) < 6.5).sort((a, b) => score(a) - score(b))[0];
+      person = people.filter(p => !p.clerk && !p.rest && !p.sit && !p.parcel && !p.snack && !p.pet && distance(p, point) < 6.5).sort((a, b) => score(a) - score(b))[0];
       if (!person) return;
     }
+    person.reaction = kind;
     person.react = time + 3.6;
     person.focus = point;
     person.flinch = thrown ? 1 : 0;
@@ -147,7 +226,7 @@ export function createTour(random = Math.random, physics) {
     speak(person, kind, object, priority);
   }
   function detours(p, player, clutter) {
-    return [...clutter, around(player, 0.97), ...people.filter(q => q !== p).map(q => around(q, 0.71))];
+    return [...clutter, around(player, 0.97), ...residents.filter(q => q !== p).map(q => around(q, q.cat ? 0.51 : q.rest ? 1.18 : 0.71))];
   }
   function giveWay(p, blocker, player, room) {
     // Walkers can meet inside each other's planning margin. Step out to
@@ -239,8 +318,35 @@ export function createTour(random = Math.random, physics) {
   }
   function plan(p, player, room) {
     const blocks = detours(p, player, room.clutter);
-    if (!p.parcel && (p.snack || !room.binFull) && planBreak(p, time, blocks, people)) return;
+    if (p.camping) {
+      const { beds, stops } = p.camping;
+      const choices = time >= p.nextRest ? beds : stops;
+      const first = Math.floor(random() * choices.length);
+      for (let i = 0; i < choices.length; i++) {
+        const stop = choices[(first + i) % choices.length];
+        if (stop.mat && stop.mat === player.stop?.mat) continue;
+        if ((!stop.rest && distance(p, stop) < 1) || people.some(q => q !== p && q.stop === stop)) continue;
+        const path = route(p, stop, blocks);
+        if (!path) continue;
+        p.stop = stop;
+        p.path = path;
+        return;
+      }
+      // A retry delay isn't a rest. Don't ease back onto the bag while
+      // waiting for a free destination or when another visitor blocks a route.
+      p.stop = null;
+      p.wait = 0.65;
+      return;
+    }
+    const occupants = player.stop ? [...residents, player] : residents;
+    if (!p.parcel && planBreak(p, time, blocks, occupants, room.fullBins)) return;
     if (errand(p, room, blocks)) return;
+    if (!p.inspect && p.nextSeat <= time) {
+      const first = p.preferredSeat ?? Math.floor(random() * seats.length);
+      p.preferredSeat = null;
+      p.nextSeat = time + 34 + random() * 24;
+      if (findSeat(p, blocks, occupants, first)) return;
+    }
     const options = room.stops.filter(s => s.id !== p.last && distance(p, s) > 1 &&
       !people.some(q => q !== p && q.stop && distance(q.stop, s) < 1.12));
     const models = options.filter(s => s.object?.type === 'model');
@@ -261,6 +367,7 @@ export function createTour(random = Math.random, physics) {
       p.last = stop.id;
       return;
     }
+    p.stop = null;
     p.wait = 0.5;
   }
   function step(dt, player, room) {
@@ -280,13 +387,73 @@ export function createTour(random = Math.random, physics) {
     }
     time += dt;
     if (speech && time >= speech.until) speech = null;
+    const meow = cat?.step(dt, time, player, people, room.clutter, speaker);
+    if (meow && (!speech || speech.priority < meow.priority)) {
+      speech = meow;
+      nextChat = meow.until + 1;
+    }
     for (const p of people) {
-      const reacting = p.react > time;
-      if (p.snack) updateBreak(p, time);
+      const talking = p === speaker;
+      const reacting = !talking && (p.react > time || !!p.pet);
+      if (p.pet) {
+        p.lowered = p.height * 0.26 * p.pet.bend;
+        if (!p.pet.elapsed && !speech && p.visible) speak(p, 'pet', null, 0);
+      }
+      // Pause only this visitor's deadlines. Keep the shared clock running
+      // so everyone else can finish an errand or walk around the speaker.
+      if (talking) {
+        if (p.handleAt) p.handleAt += dt;
+        if (p.parcel) p.parcel.since += dt;
+        if (p.snack?.started != null) p.snack.started += dt;
+        if (p.camping) p.nextRest += dt;
+        if (p.clerk) p.lastInteraction += dt;
+      }
+      if (p.camping) {
+        const aligned = p.stop?.rest && Math.abs(wrap(p.yaw - p.stop.yaw)) < 0.08;
+        const rest = aligned && !p.path.length && p.wait > 0 && !reacting && p.stop.rest;
+        const amount = rest ? Math.min(1, p.wait * 0.75) : 0;
+        p.rest = MathUtils.damp(p.rest || 0, amount, 4, dt);
+        const dozing = rest === 'sleep' && !p.awake && (!talking || p.sleep > 0.3);
+        p.sleep = MathUtils.damp(p.sleep || 0, dozing ? Math.max(0, p.rest * 2 - 1) : 0, 3, dt);
+        if (p.rest < 0.005) p.rest = 0;
+        if (p.sleep < 0.005) p.sleep = 0;
+      }
+      if (p.stop?.chair && !p.path.length && (p.wait > 0 || p.sit) && !talking && !reacting) {
+        const aligned = Math.abs(wrap(p.yaw - p.stop.chair.yaw)) < 0.08;
+        if (aligned || p.sit) {
+          p.yaw = p.stop.chair.yaw;
+          sit(p, p.stop, p.wait > 0, dt);
+          if (p.snack && p.sit === 1 && p.snack.started == null) p.snack.started = time;
+        }
+        // Start counting the break once seated. Finish standing before taking another route.
+        if (p.wait > 0 && p.sit < 1) p.wait += dt;
+        if (p.wait <= 0 && !p.sit) p.stop = null;
+      }
+      if (p.snack && talking) p.snack.lift = MathUtils.damp(p.snack.lift, 0, 6, dt);
+      else if (p.snack) updateBreak(p, time);
       if (p.clerk) {
-        p.stop = { look: distance(player, p) < 4.5 ? player :
+        // Turn along the sleeping bag, sit, then recline. Stand up before
+        // turning back to the customer so the legs never swing through the till.
+        const idle = time - p.lastInteraction;
+        const onBreak = player.stop !== cashierSeat && idle >= 20 && idle < clerkIdleTime && !reacting && !talking && !p.rest;
+        if (onBreak || p.sit) {
+          const facingCounter = Math.abs(wrap(p.yaw - cashierSeat.chair.yaw)) < 0.08;
+          if (facingCounter || p.sit) {
+            p.yaw = cashierSeat.chair.yaw;
+            sit(p, cashierSeat, onBreak, dt);
+          }
+        }
+        const tired = player.stop !== cashierSeat && !reacting && !p.sit && idle >= clerkIdleTime;
+        const aligned = Math.abs(wrap(p.yaw)) < 0.08;
+        p.rest = MathUtils.damp(p.rest, tired && aligned ? 1 : 0, 3.4, dt);
+        p.sleep = MathUtils.damp(p.sleep, tired && p.rest > 0.83 ? 1 : 0, 3.1, dt);
+        if (p.sleep < 0.005) p.sleep = 0;
+        if (p.rest < 0.005) p.rest = 0;
+        if (onBreak) p.stop = { look: { x: counter.x, y: 1.05, z: counter.z } };
+        else if (tired || p.rest > 0.1) p.stop = { look: { x: p.x, y: 0.4, z: p.z + 1 } };
+        else p.stop = { look: distance(player, p) < 4.5 ? player :
           { x: counter.x, y: 1.18, z: Math.sin(time * 0.46) > 0 ? 2.18 : 4.5 } };
-      } else if (!reacting) {
+      } else if (!reacting && !talking) {
         if (p.parcel && time - p.parcel.since > 35) {
           physics.release(p.parcel.object.key);
           p.parcel = null;
@@ -304,19 +471,21 @@ export function createTour(random = Math.random, physics) {
           if (!current || distance(current, p.stop) > 0.48) { p.path = []; p.wait = 0; }
           else p.stop = current;
         }
-        if (!p.handleAt && (p.inspect || (!p.path.length && (p.wait <= 0 || (!p.snack && distance(player, p) < 0.85))))) {
+        const inWay = !p.snack && !p.camping && !p.stop?.chair && distance(player, p) < 0.85;
+        if (!p.sit && !p.handleAt && (p.inspect || (!p.path.length && (p.wait <= 0 || inWay)))) {
           p.comment = null;
           plan(p, player, room);
         }
-        if (p.comment && time >= p.comment && time >= nextChat && p.visible && p.wait > 1) {
+        if (!speaker && p.comment && time >= p.comment && time >= nextChat && p.visible && p.wait > 1) {
           speak(p, p.stop.object?.type ?? p.stop.id, p.stop.object, 0);
           p.comment = null;
         }
       }
-      const next = reacting ? null : p.path[0];
-      const look = reacting ? p.focus : next ?? p.stop?.look;
+      const next = reacting || talking ? null : p.path[0];
+      const look = talking && !p.clerk ? player : p.pet ? cat : reacting && !(p.clerk && p.rest > 0.1) ? p.focus : next ?? p.stop?.look;
       const turn = look ? wrap(angle(p, look) - p.yaw) : 0;
-      p.yaw += clamp(turn, -dt * 3.6, dt * 3.6);
+      // Stay on the mat, or keep a parcel clear of the player and shelves.
+      if (!p.sit && !(talking && !p.clerk && (p.rest || p.parcel))) p.yaw += clamp(turn, -dt * 3.6, dt * 3.6);
       const range = next ? distance(p, next) : 0;
       const speed = next ? Math.min(p.pace, p.path.length > 1 ? Infinity : range * 4) * Math.max(0, Math.cos(turn)) : 0;
       p.speed += clamp(speed - p.speed, -dt * 5, dt * 3.1);
@@ -325,7 +494,7 @@ export function createTour(random = Math.random, physics) {
         const t = range ? travel / range : 1;
         const to = { x: p.x + (next.x - p.x) * t, z: p.z + (next.z - p.z) * t };
         const closing = (q, r) => distance(q, to) < r && distance(q, to) < distance(q, p);
-        const blocker = closing(player, 0.9) ? player : people.find(q => q !== p && closing(q, 0.69));
+        const blocker = closing(player, 0.9) ? player : cat && closing(cat, 0.47) ? cat : people.find(q => q !== p && closing(q, q.rest ? 1.14 : 0.69));
         if (blocker) {
           p.speed = 0;
           p.blocked += dt;
@@ -342,10 +511,16 @@ export function createTour(random = Math.random, physics) {
             p.path.shift();
             if (!p.path.length) {
               p.wait = p.stop.look ? 4.6 + 3 * random() : 0.65 + random();
-              if (p.stop.fetch || p.parcel || p.stop.order != null || p.stop.discard) p.handleAt = time + 0.97;
+              if (p.stop.chair) {
+                p.wait = p.snack ? mealDuration + 1.4 : 12 + random() * 7;
+              } else if (p.stop.rest) {
+                p.awake = false;
+                p.wait = 14 + random() * 10;
+                p.nextRest = time + p.wait + 18 + 15 * random();
+              } else if (p.stop.fetch || p.parcel || p.stop.order != null || p.stop.discard) p.handleAt = time + 0.97;
               else if (p.stop.eat) {
                 p.snack.started = time + 0.66;
-                p.wait = 6.58;
+                p.wait = mealDuration + 1.4;
               }
               else p.comment = p.stop.look ? time + 0.7 : null;
             }
@@ -353,7 +528,8 @@ export function createTour(random = Math.random, physics) {
         }
       }
       const studying = look && !next;
-      const pitch = studying ? Math.atan2(p.height * 0.91 - (look.y ?? 1.53), distance(p, look)) : 0;
+      const eye = visitorHeight(p) - 0.09 * p.height;
+      const pitch = p.pet ? 0.58 : studying ? Math.atan2(eye - (look.y ?? 1.53), distance(p, look)) : 0;
       p.glance = MathUtils.damp(p.glance, clamp(turn, -0.61, 0.61), 10, dt);
       const tilt = p.snack?.lift ? (p.snack.product === 0 ? 0.41 : -0.12) * p.snack.lift : pitch;
       p.tilt = MathUtils.damp(p.tilt, clamp(tilt, -0.36, 0.63), 5, dt);
@@ -361,16 +537,41 @@ export function createTour(random = Math.random, physics) {
       p.flinch = Math.max(0, p.flinch - dt * 1.55);
     }
   }
-  // Avoid highlighting a box through the head of the visitor you're looking at.
-  const point = new Vector3();
-  function obscures(ray, distance) {
-    return people.some(p => {
-      const depth = (p.x - ray.origin.x) * ray.direction.x + (p.z - ray.origin.z) * ray.direction.z;
-      const t = depth / (1 - ray.direction.y ** 2);
-      if (t <= 0.48 || t >= distance) return false;
-      ray.at(t, point);
-      return point.y > 0 && point.y < p.height && Math.hypot(point.x - p.x, point.z - p.z) < 0.25;
-    });
+  // Match the rig in local coordinates. Feet extend forward when sitting,
+  // and the head moves behind the hips as the torso reclines.
+  const targets = people.map(person => ({ kind: 'visitor', person, control: { action: 'Talk to ' + (person.clerk ? 'cashier' : person.name) } }));
+  if (cat) targets.push({ kind: 'visitor', person: cat, control: { action: 'Talk to cat' } });
+  const point = new Vector3(), local = new Ray(), body = new Box3(), up = new Vector3(0, 1, 0);
+  function visitorAt(ray, obstruction = Infinity) {
+    let nearest = null, depth = obstruction;
+    for (const target of targets) {
+      const { x, z, yaw, rest = 0, sleep = 0, sit } = target.person;
+      local.origin.set(ray.origin.x - x, ray.origin.y, ray.origin.z - z).applyAxisAngle(up, -yaw);
+      local.direction.copy(ray.direction).applyAxisAngle(up, -yaw);
+      if (target.person.cat) {
+        body.min.set(-0.15, cat.y, -0.23);
+        body.max.set(0.15, cat.y + cat.height, 0.28);
+      } else {
+        body.min.set(-0.265, 0, -0.2 - 0.76 * sleep);
+        body.max.set(0.265, visitorHeight(target.person), 0.22);
+      }
+      let d = local.intersectBox(body, point) ? point.distanceTo(local.origin) : Infinity;
+      if (!target.person.cat && (rest || sit)) {
+        body.min.z = 0.2;
+        body.max.set(0.265, sit ? 0.67 : 0.46 - 0.18 * sleep, 0.22 + 0.75 * rest + 0.42 * sit);
+        if (local.intersectBox(body, point)) d = Math.min(d, point.distanceTo(local.origin));
+      }
+      if (d > 0.15 && d < depth) { depth = d; nearest = target; }
+    }
+    return nearest;
   }
-  return { people, react, greet, carry, dropParcels, step, obscures, get speech() { return speech; }, get time() { return time; } };
+  return {
+    people, residents, cat, react, greet, wakeClerk, carry, dropParcels, step, talk, endTalk,
+    target: (ray, distance = Infinity) => visitorAt(ray, Math.min(distance, 4.5)),
+    obscures: (ray, distance) => !!visitorAt(ray, distance),
+    get speaker() { return speaker; },
+    get cashierAsleep() { return attendant?.sleep > 0.3; },
+    get speech() { return speech; },
+    get time() { return time; },
+  };
 }

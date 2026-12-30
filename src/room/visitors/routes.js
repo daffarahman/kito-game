@@ -1,9 +1,11 @@
 import { halfRoom, obstacles } from '../navigation.js';
-import { shop } from '../shop/layout.js';
+import { counter, shop } from '../shop/layout.js';
 
 // The player bounds already include a little clearance. Leave room for
 // swinging arms and for the outside foot as a visitor turns at a corner.
 const walls = obstacles.map(([l, r, b, f]) => [l - 0.19, r + 0.19, b - 0.19, f + 0.19]);
+// Keep browsing visitors out of the player's path behind checkout.
+walls.push([counter.x, shop.right, counter.z - counter.d / 2, counter.z + counter.d / 2]);
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const around = ({ x, z }, r) => [x - r, x + r, z - r, z + r];
 const inside = (p, [l, r, b, f]) => p.x > l && p.x < r && p.z > b && p.z < f;

@@ -111,6 +111,12 @@ test('the observer follows the newly joined section, even when its key changes',
   assert.ok(Number.isFinite(watcher.tilt));
 });
 
+test('native resolution preserves every device pixel even under load', () => {
+  for (const dpr of [1, 1.25, 2, 3]) {
+    assert.equal(renderDpr(2560, 1440, dpr, 3, 'native'), dpr);
+  }
+});
+
 test('fixed render resolutions stay put under load, and Auto retains adaptive quality', () => {
   for (const h of [240, 360, 480, 720]) {
     assert.equal(Math.round(900 * renderDpr(1440, 900, 2, 3, h)), h);

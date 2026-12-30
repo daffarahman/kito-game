@@ -1,3 +1,28 @@
+.update-notice {
+  position: fixed;
+  z-index: 40;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  width: min(480px, calc(100vw - 28px));
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  color: white;
+  background: #171b20;
+  border: 1px solid #676a6e;
+  box-shadow: 0 4px 18px #0006;
+}
+.update-notice div { flex: 1 1 220px; }
+.update-notice span { display: block; color: #dedee0; font-size: 19px; }
+.update-notice button { padding: 0 10px; font-size: 22px; }
+.update-notice button:last-child { background: var(--gold); color: var(--ink); }
+.update-notice button:last-child:hover { background: #ffdf8a; }
+@media (max-width: 492px) {
+  .update-notice div { flex-basis: 100%; }
+}
 .import-notice {
   position: absolute;
   top: 14dvh;

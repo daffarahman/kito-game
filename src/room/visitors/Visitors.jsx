@@ -6,8 +6,12 @@ import female from '../../../models/characters/female.glb?url';
 import male from '../../../models/characters/male.glb?url';
 import femaleAlt from '../../../models/characters/female-alt.glb?url';
 import maleAlt from '../../../models/characters/male-alt.glb?url';
-import { shade } from '../surfaces.js';
+import { print, shade } from '../surfaces.js';
 import { boxHome } from '../sandbox.js';
+import { visitorHeight } from './seating.js';
+import catFile from '../../../models/characters/cat.glb?url';
+import { createCat } from './cat.js';
+import { createCatRig } from './catRig.js';
 import { createRig } from './rig.js';
 import { createTour, interests } from './tour.js';
 import { Product } from '../shop/Merchandise.jsx';
@@ -24,11 +28,11 @@ function showBubble(el, speech, camera, size, physics) {
   if (!el) return;
   const person = speech?.person;
   if (!person?.visible) { el.hidden = true; return; }
-  point.set(person.x, person.height - 0.12, person.z);
+  point.set(person.x, visitorHeight(person) - 0.12, person.z);
   ray.origin.copy(camera.position);
   ray.direction.subVectors(point, camera.position).normalize();
   if (physics.cast(ray, point.distanceTo(camera.position) - 0.12)) { el.hidden = true; return; }
-  point.y = person.height + 0.06;
+  point.y = visitorHeight(person) + 0.06;
   point.project(camera);
   if (el.textContent !== speech.text) {
     el.textContent = speech.text;
@@ -80,15 +84,41 @@ function Refreshment({ person }) {
   </group>;
 }
 
-export default function Visitors({ input, item, objects, carried, other, paused }) {
+function Dozing({ person, tour }) {
+  const sprite = useRef();
+  const letters = useMemo(() => print(64, 64, c => {
+    c.lineJoin = 'round';
+    c.lineWidth = 4;
+    c.strokeStyle = '#132835';
+    c.fillStyle = '#fff4cd';
+    for (const [x, y, size] of [[6, 59, 16], [19, 45, 22], [36, 27, 29]]) {
+      c.font = 'italic 900 ' + size + 'px monospace';
+      c.strokeText('Z', x, y);
+      c.fillText('Z', x, y);
+    }
+  }), []);
+  useLayoutEffect(() => () => letters.dispose(), [letters]);
+  useFrame(() => {
+    sprite.current.visible = person.sleep > 0.9;
+    sprite.current.position.set(0, (person.clerk ? 1.4 : 0.59) + Math.sin(tour.time * 2.5) * 0.041, -0.74);
+  });
+  return <sprite ref={sprite} scale={0.32} visible={false}>
+    <spriteMaterial map={letters} depthWrite={false} />
+  </sprite>;
+}
+
+export default function Visitors({ input, item, objects, carried, other, paused, idleFps }) {
   const player = input.current;
   const invalidate = useThree(s => s.invalidate);
   const models = useLoader(modelLoader, characters);
+  const catSource = useLoader(modelLoader, catFile);
   const tour = useMemo(() => createTour(Math.random, {
     lift: object => player.physics.lift(object),
     release: (...args) => player.physics?.release(...args),
     tossSnack: (...args) => player.tossSnack(...args),
-  }), [player]);
+  }, createCat()), [player]);
+  const catRig = useMemo(() => createCatRig(catSource.scene, tour.cat), [catSource, tour]);
+  const catNode = useRef(), catShadow = useRef();
   const rigs = useMemo(() => tour.people.map((p, i) =>
     createRig(models[p.clerk ? 3 : i % models.length].scene, p)), [tour, models]);
   const room = useMemo(() => interests(objects, carried, other), [objects, carried, other]);
@@ -115,17 +145,18 @@ export default function Visitors({ input, item, objects, carried, other, paused 
       player.tour = null;
       if (player.bubble) player.bubble.hidden = true;
       for (const rig of rigs) rig.dispose();
+      catRig.dispose();
       shadow.dispose();
     };
-  }, [player, tour, rigs, shadow]);
+  }, [player, tour, rigs, catRig, shadow]);
   useLayoutEffect(() => {
     if (paused) return;
-    const timer = setInterval(() => { if (!document.hidden) invalidate(); }, 1000 / 30);
+    const timer = setInterval(() => { if (!document.hidden) invalidate(); }, 1000 / idleFps);
     return () => clearInterval(timer);
-  }, [invalidate, paused]);
+  }, [invalidate, paused, idleFps]);
   useFrame(({ camera, size }, delta) => {
     if (paused) return;
-    tour.step(Math.min(delta, 0.12), player.pose, room);
+    tour.step(Math.min(delta, 0.1), player.pose, room);
     view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     tour.people.forEach((p, i) => {
       const node = nodes.current[i];
@@ -134,22 +165,41 @@ export default function Visitors({ input, item, objects, carried, other, paused 
       bounds.radius = p.height / 2 + 0.35;
       node.visible = view.intersectsSphere(bounds);
       if (!node.visible) { p.visible = false; return; }
-      node.position.set(p.x, 0, p.z);
+      node.position.set(p.x, 0.035 * (p.rest || 0), p.z);
       node.rotation.y = p.yaw;
-      point.set(p.x, p.height - 0.12, p.z);
+      if (p.camping || p.clerk) node.getObjectByName('contact').scale.y = 1 + 1.26 * p.sleep;
+      point.set(p.x, visitorHeight(p) - 0.12, p.z);
       node.visible = point.distanceTo(camera.position) > 0.48;
       point.project(camera);
       p.visible = node.visible && Math.abs(point.x) < 0.98 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1;
-      if (node.visible) rigs[i].animate(tour.time, tour.speech?.person === p);
+      const speaking = tour.speaker === p;
+      if (node.visible) rigs[i].animate(tour.time, tour.speech?.person === p || (speaking && !p.sleep), speaking);
     });
+    const { cat } = tour;
+    catNode.current.position.set(cat.x, cat.y, cat.z);
+    catNode.current.rotation.y = cat.yaw;
+    catShadow.current.visible = !cat.jump;
+    point.set(cat.x, cat.y + 0.32, cat.z).project(camera);
+    cat.visible = Math.abs(point.x) < 0.98 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1;
+    catRig.animate(tour.time);
     showBubble(player.bubble, tour.speech, camera, size, player.physics);
   });
-  return rigs.map(({ scene }, i) => <group key={scene.uuid} ref={el => { nodes.current[i] = el; }}>
-    <primitive object={scene} />
-    {!tour.people[i].clerk && <Refreshment person={tour.people[i]} />}
-    <mesh rotation-x={-Math.PI / 2} position-y={0.004}>
-      <planeGeometry args={[0.95, 1.13]} />
-      <meshBasicMaterial map={shadow} transparent depthWrite={false} opacity={0.79} />
-    </mesh>
-  </group>);
+  return <>
+    <group ref={catNode}>
+      <primitive object={catRig.scene} />
+      <mesh ref={catShadow} rotation-x={-Math.PI / 2} position-y={0.01}>
+        <planeGeometry args={[0.46, 0.81]} />
+        <meshBasicMaterial map={shadow} transparent depthWrite={false} opacity={0.84} />
+      </mesh>
+    </group>
+    {rigs.map(({ scene }, i) => <group key={scene.uuid} ref={el => { nodes.current[i] = el; }}>
+      <primitive object={scene} />
+      {!tour.people[i].clerk && <Refreshment person={tour.people[i]} />}
+      {(tour.people[i].camping || tour.people[i].clerk) && <Dozing person={tour.people[i]} tour={tour} />}
+      <mesh name="contact" rotation-x={-Math.PI / 2} position-y={0.008}>
+        <planeGeometry args={[0.95, 1.13]} />
+        <meshBasicMaterial map={shadow} transparent depthWrite={false} opacity={0.79} />
+      </mesh>
+    </group>)}
+  </>;
 }

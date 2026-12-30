@@ -302,8 +302,8 @@ function Model({ model, mode, liveCamera, kit, selected, fitTarget, hint, visibl
       <Camera mode={mode} dragging={Boolean(dragId)} cameraApi={cameraApi} initialView={initialView} saveView={saveView} partMeshes={partMeshes} />
       {mode === 'stickers' && <DecalInteraction actions={actions} parts={parts} partMeshes={partMeshes} onPreview={setMovingDecal} />}
       <hemisphereLight color="#f1f3e6" groundColor="#6d7975" intensity={1.12} />
-      <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.25} castShadow
-        shadow-mapSize={[1024, 1024]} shadow-camera-top={6} shadow-camera-bottom={-6}
+      <directionalLight position={[3, 8, 6]} color="#fff4df" intensity={2.25} castShadow={!!graphics.shadows}
+        shadow-mapSize={[graphics.shadows, graphics.shadows]} shadow-camera-top={6} shadow-camera-bottom={-6}
         shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-near={0.5} shadow-camera-far={22}
         shadow-normalBias={0.034} shadow-radius={8} />
       <directionalLight position={[-6, 2, -4]} color="#d9e7ee" intensity={1.28} />
@@ -336,7 +336,7 @@ export default function Workbench3D(props) {
   const [dpr, setDpr] = useState(1);
   return (
     <RenderBoundary onError={props.onError}>
-      <Canvas shadows="variance" dpr={dpr} frameloop="demand"
+      <Canvas shadows={props.graphics.shadows ? 'variance' : false} dpr={dpr} frameloop="demand"
         gl={{ antialias: true, alpha: true }} camera={{ position: EYE, near: 0.05, far: 120 }}>
         <Suspense fallback={null}>
           <Model {...props} setDpr={setDpr} />

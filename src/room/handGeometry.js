@@ -4,8 +4,8 @@ import { BufferGeometry, Color, Float32BufferAttribute } from 'three';
 // Both poses use the same rings so the fingers can close around a prop.
 function hand(grip) {
   const positions = [], colors = [], indices = [];
-  const skin = new Color('#dc936d'), blush = new Color('#cf7b5f'), nail = new Color('#edb398');
-  const sides = 10;
+  const skin = new Color('#dc936d'), blush = new Color('#cf7b5f');
+  const sides = 6;
   function loft(rings, yaw = 0, roll = 0) {
     const first = positions.length / 3;
     const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -52,11 +52,6 @@ function hand(grip) {
     joint(0.18, tip, 0.74, blush);
     joint(0.07, tip, 0.48, blush);
     loft(rings);
-    const cy = Math.cos(tip), sy = Math.sin(tip);
-    loft([1.65, 1.38, 0.58, 0.42].map((d, i) => [
-      x, y + sy * d + cy * radius * 0.71, z + cy * d - sy * radius * 0.71,
-      (i === 0 || i === 3 ? 0.38 : 0.59) * radius, 0.12, nail, tip,
-    ]));
   }
   finger(-2.97, 0.12, -9, 7.8, 1.1, 0.09);
   finger(-0.88, 0.28, -9.45, 8.45, 1.12, 0.2);
@@ -73,13 +68,6 @@ function hand(grip) {
     [-7.1 + grip, -2.91 - reach, -12.2 + reach, 0.79, 0.83, blush],
     [-7 + grip, -2.94 - reach, -12.45 + reach, 0.48, 0.5, blush],
   ], 0.42, 1.04);
-  loft([
-    [-7.68 + grip, -2.09 - reach, -9.98 + reach, 0.45, 0.08, nail],
-    [-7.81 + grip, -2.14 - reach, -10.29 + reach, 0.76, 0.16, nail],
-    [-8.04 + grip, -2.29 - reach, -11.39 + reach, 0.72, 0.15, nail],
-    [-8.04 + grip, -2.33 - reach, -11.6 + reach, 0.49, 0.08, nail],
-  ], 0.2, 1.04);
-
   const cuff = new Color('#202932'), stripe = new Color('#efa33e'), fabric = new Color('#345468');
   loft([
     // Extend past the frustum even when the player pushes a prop far away.

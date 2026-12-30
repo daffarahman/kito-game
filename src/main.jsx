@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/jersey-10/latin-400.css';
 import { models } from '../models/index.js';
+import StartMenu from './room/StartMenu.jsx';
 import Workshop from './room/Workshop.jsx';
 import OfflineProvider from './offline/OfflineProvider.jsx';
 import { buildUrl, collectionsPath, newCopy, readCollection, readSelection, readShelfOrder, rememberSelection, saveCopy, saveShelfOrder } from './collection.js';
@@ -59,7 +60,7 @@ function App() {
   useEffect(() => {
     if (sessionOnly) return;
     function refresh(event) {
-      if (event.key === 'kito:room-layout-v1' || event.key?.endsWith(':place') || event.key === 'monzo:current-model' || event.key === 'kito:current-copy') return;
+      if (event.key?.startsWith('kito:room-layout-') || event.key?.endsWith(':place') || event.key === 'monzo:current-model' || event.key === 'kito:current-copy') return;
       const fresh = readCollection(models);
       setOrder(readShelfOrder());
       // Never replace an active editor's history with a change from another tab.
@@ -80,7 +81,7 @@ function App() {
   }, [building, copy, item.id]);
 
   useEffect(() => {
-    document.title = building ? model.name + ' · Kito' : 'Kito — Model Workshop';
+    document.title = building ? model.name + ' · Kito' : 'Kito: Cozy Model Kit Simulator';
   }, [building, model.name]);
 
   function openBuild(entry, mode) {
@@ -159,4 +160,9 @@ function App() {
   </div>}</>;
 }
 
-createRoot(document.getElementById('root')).render(<OfflineProvider><App /></OfflineProvider>);
+function Game() {
+  const [opening, setOpening] = useState(() => window.location.pathname === '/');
+  return opening ? <StartMenu enter={() => setOpening(false)} /> : <App />;
+}
+
+createRoot(document.getElementById('root')).render(<OfflineProvider><Game /></OfflineProvider>);

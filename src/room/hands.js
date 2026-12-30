@@ -1,4 +1,5 @@
-import { Group, MathUtils, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { Euler, Group, MathUtils, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { offset } from './sandbox.js';
 import { handGeometry } from './handGeometry.js';
 
 const broad = new Set(['box', 'lid', 'manual', 'sprue', 'stock', 'paintPack', 'catalog', 'sample', 'model']);
@@ -8,6 +9,35 @@ const dimensions = (object, player) => player.shapes.get(object.key)?.size ?? ob
 
 export function needsSupport(object, player) {
   return broad.has(object?.type) && dimensions(object, player)[0] >= 0.45;
+}
+
+const jawTip = new Vector3(0, 0.018, -0.149);
+
+// Pivot at the jaws. Approach along the rail and slightly away from the
+// part, choosing the end nearest the player's right hand.
+export function cutterPose(tray, slot, camera, stroke = 0) {
+  const rotation = tray.q ? new Quaternion(...tray.q) : new Quaternion().setFromAxisAngle(up, tray.yaw);
+  const gate = offset(tray, slot.x, 0.019, slot.z - slot.d * 0.37);
+  const eye = camera.position.clone().sub(gate).applyQuaternion(inverse.copy(rotation).invert());
+  // Work from the visible face, including a sprue lying upside down.
+  if (eye.y < 0) {
+    rotation.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI));
+    eye.y *= -1;
+  }
+  const rail = new Vector3(1, 0, 0).applyQuaternion(rotation);
+  const right = new Vector3(1, 0.5, 0).applyQuaternion(camera.quaternion);
+  const side = rail.dot(right) < 0 ? -1 : 1;
+  // When the gate is nearer than the part, lifting the tool would project
+  // the blades back over the part. Follow the sightline out toward the rail.
+  const slope = MathUtils.clamp(-eye.z / Math.max(eye.y, 0.01), 0, 3.5);
+  const lift = 0.04 + (1 - stroke) * 0.027;
+  const tip = new Vector3(0, lift, -(lift + 0.02) * slope).applyQuaternion(rotation).add(gate);
+  const angle = side * 2.1;
+  // Lower the handles at grazing angles to keep the wrist clear too.
+  const pitch = -0.34 / (1 + slope * 7);
+  const q = rotation.multiply(new Quaternion().setFromEuler(new Euler(pitch, angle, 0, 'YXZ')));
+  const base = tip.sub(jawTip.clone().applyQuaternion(q));
+  return { x: base.x, y: base.y, z: base.z, yaw: tray.yaw + angle, q: q.toArray() };
 }
 
 // The paint ray and physical contact point stay fixed. Keep the displayed
@@ -73,6 +103,13 @@ function grasp(mesh, side, object, node, camera, player, offhand) {
   contact.x += side * radius;
   // Keep each sleeve on its own side when reaching across the screen.
   const depth = Math.max(0.1, -contact.z);
+  // Raise the sleeve smoothly when reaching past the blades to the left.
+  if (type === 'cutter' && side > 0) {
+    const tip = jawTip.clone().applyQuaternion(node.quaternion).add(node.position).applyMatrix4(camera.matrixWorldInverse);
+    const across = MathUtils.smoothstep(tip.x - contact.x, 0, 0.08) * MathUtils.smoothstep(contact.y - tip.y, 0, 0.06);
+    pitch -= 0.63 * across;
+    yaw += 0.5 * across;
+  }
   pitch += Math.atan2(Math.max(0, contact.y), depth);
   yaw += Math.atan2(Math.max(0, -side * contact.x), depth);
   const scale = MathUtils.clamp(depth * 1.28, type === 'cutter' ? 1.05 : 0.46, 1.76) * 0.01;
@@ -87,9 +124,9 @@ function rest(mesh, side, camera, stride) {
   // Keep resting fingers inside the player's clearance at walls.
   const depth = 0.14;
   const halfHeight = Math.tan(MathUtils.degToRad(camera.fov / 2)) * depth;
-  const scale = 0.0028 * Math.min(1, camera.aspect * 1.38);
+  const scale = 0.00242 * Math.min(1, camera.aspect * 1.38);
   const lift = Math.max(0, 1 - camera.aspect) * 0.22;
-  mesh.position.set(side * halfHeight * camera.aspect * 0.76, halfHeight * (-0.94 + lift + stride * 0.04), -depth);
+  mesh.position.set(side * halfHeight * camera.aspect * 0.8, halfHeight * (-0.98 + lift + stride * 0.025), -depth);
   mesh.rotation.set(0.3 + side * 0.03 + stride * 0.04, side * 0.29, side * 0.33 + 0.05, 'YXZ');
   mesh.scale.set(side * scale, scale, scale);
   mesh.morphTargetInfluences[0] = 0.19;

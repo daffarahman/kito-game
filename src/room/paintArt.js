@@ -1,19 +1,15 @@
+import { kitMark, kitBlue, kitWhite } from '../kitCover.js';
 import { print } from './surfaces.js';
 
 // The real box and its open lid use the same Kito print, with a window over the jars.
 export function paintSleeve(kit, mark, lid = false) {
   return print(768, lid ? 256 : 360, (c, w, h) => {
-    c.fillStyle = '#f6ecd7';
-    c.fillRect(0, 0, w, h);
-    c.fillStyle = '#c73220';
-    c.fillRect(0, 0, 226, 108);
-    c.globalCompositeOperation = 'destination-out';
-    c.drawImage(mark, 15, 17, 195, 71);
+    kitMark(c, mark, 226, 108);
     c.globalCompositeOperation = 'destination-over';
-    c.fillStyle = '#fff7e2';
+    c.fillStyle = kitWhite;
     c.fillRect(0, 0, w, h);
     c.globalCompositeOperation = 'source-over';
-    c.fillStyle = '#1d2a2b';
+    c.fillStyle = kitBlue;
     c.font = '900 51px Arial';
     c.fillText(kit.name.toUpperCase(), 246, 65, 500);
     c.font = 'bold 23px monospace';

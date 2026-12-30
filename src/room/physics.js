@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { halfRoom } from './navigation.js';
-import { door, enclosure, leafZ, nearDoor, shop } from './shop/layout.js';
+import { bin, halfRoom } from './navigation.js';
+import { door, enclosure, inBin, leafZ, nearDoor, shop, storeBin } from './shop/layout.js';
 
 // The browser streams a separate WASM file alongside the artwork. Node's
 // test runner uses Rapier's self-contained build, which needs explicit init.
@@ -11,13 +11,29 @@ export const physicsReady = import('#rapier').then(async ({ default: engine }) =
   ({ RigidBodyDesc, ColliderDesc } = engine);
 });
 export const dt = 1 / 120;
-const mass = { box: 0.48, lid: 0.09, manual: 0.065, part: 0.014, sprue: 0.085, model: 0.35, cutter: 0.17, paint: 0.09, brushes: 0.28,
-  stock: 0.42, paintPack: 0.46, sample: 0.24, catalog: 0.18, snack: 0.19, brush: 0.035 };
+const mass = { cardboard: 0.32, box: 0.48, lid: 0.09, manual: 0.065, part: 0.014, sprue: 0.085, model: 0.35, cutter: 0.17, paint: 0.09, brushes: 0.28,
+  mini: 0.12, stock: 0.42, paintPack: 0.46, sample: 0.24, catalog: 0.18, snack: 0.19, brush: 0.035 };
 const up = new Vector3(0, 1, 0);
 const zero = { x: 0, y: 0, z: 0 };
 // Visitors only intercept thrown props. They can't push a resting build,
 // catch a held tool, or steal the aim ray from a part behind them.
 const propGroup = 0x0001ffff, flyingGroup = 0x0002ffff, visitorGroup = 0x00040002;
+// A retracting cutter must clear newly freed parts without launching them.
+// Reserve membership bit 8 for the held tool and omit it from loose parts' mask.
+const heldCutterGroup = 0x0008ffff, partGroup = propGroup & ~0x0008;
+function collisionGroups(entry) {
+  if (entry.flight) return flyingGroup;
+  if (entry.object.type === 'part') return partGroup;
+  if (entry.object.type === 'cutter' && entry.held) return heldCutterGroup;
+  return propGroup;
+}
+
+function updateGroups(entry) {
+  const groups = collisionGroups(entry);
+  const { body } = entry;
+  for (let i = 0; i < body.numColliders(); i++) body.collider(i).setCollisionGroups(groups);
+}
+
 const quaternion = pose => pose.q ? new Quaternion(...pose.q) : new Quaternion().setFromAxisAngle(up, pose.yaw);
 const block = (w, h, d, x = 0, y = h / 2, z = 0) => ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z);
 
@@ -141,7 +157,7 @@ export function createPhysics(solids = []) {
     const pieces = shapes(object, shape);
     const weight = object.open && !object.inside ? 0.11 : mass[object.type];
     for (const desc of pieces) {
-      world.createCollider(desc.setCollisionGroups(entry.flight ? flyingGroup : propGroup)
+      world.createCollider(desc.setCollisionGroups(collisionGroups(entry))
         .setMass(weight / pieces.length).setFriction(0.68)
         .setRestitution(object.type === 'part' ? 0.34 : 0.21)
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
@@ -161,7 +177,7 @@ export function createPhysics(solids = []) {
       let e = entries.get(key);
       const signature = [object.size, object.open, !!object.inside].join('/');
       if (!e) {
-        const desc = RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation(quaternion(pos))
+        const desc = (object.hanging ? RigidBodyDesc.fixed() : RigidBodyDesc.dynamic()).setTranslation(pos.x, pos.y, pos.z).setRotation(quaternion(pos))
           .setLinearDamping(0.11).setAngularDamping(0.62).setCcdEnabled(true);
         const body = world.createRigidBody(desc);
         body.userData = key;
@@ -186,9 +202,12 @@ export function createPhysics(solids = []) {
       const heldNow = e.courier || held.includes(key);
       if (heldNow !== !!e.held) {
         e.held = heldNow;
+        // A card stays clipped to its peg until a hand takes it.
+        if (heldNow && e.body.isFixed()) e.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
         // Let bristles enter a jar or touch a model without tipping it over.
         if (object.type === 'brush') e.body.collider(0).setSensor(heldNow);
         if (heldNow) { e.place = null; endFlight(e); }
+        if (object.type === 'cutter') updateGroups(e);
         e.body.setGravityScale(heldNow || e.place ? 0 : 1, true);
         // Contacts can be sleeping as a group when their support is lifted.
         const position = new Vector3().copy(e.body.translation());
@@ -206,12 +225,13 @@ export function createPhysics(solids = []) {
     active = true;
     return true;
   }
-  function reset(key, pos) {
+  function reset(key, pos, hanging = false) {
     active = true;
     const e = entries.get(key);
     if (!e) return;
     e.place = null;
     endFlight(e);
+    if (hanging && !e.body.isFixed()) e.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     e.body.setTranslation(pos, true);
     e.body.setRotation(quaternion(pos), true);
     e.body.setLinvel(zero, true);
@@ -226,6 +246,7 @@ export function createPhysics(solids = []) {
     e.held = e.courier = false;
     if (e.object.type === 'brush') body.collider(0).setSensor(false);
     endFlight(e);
+    if (e.object.type === 'cutter') updateGroups(e);
     e.place = goal && !direction ? { goal: { ...goal, y: goal.y + 0.025 }, until: elapsed + 0.62 } : null;
     body.setGravityScale(e.place ? 0 : 1, true);
     body.setLinvel(zero, true);
@@ -234,7 +255,7 @@ export function createPhysics(solids = []) {
     if (guests.size) {
       flights.add(e);
       e.flight = { until: elapsed + 1.6, closest: 0.85, thrower };
-      for (let i = 0; i < body.numColliders(); i++) body.collider(i).setCollisionGroups(flyingGroup);
+      updateGroups(e);
     }
     // Apply an impulse at the centre of mass and a spin around two axes.
     const speed = 9.2 - 3 * body.mass();
@@ -247,7 +268,7 @@ export function createPhysics(solids = []) {
     if (!e.flight) return;
     flights.delete(e);
     e.flight = null;
-    for (let i = 0; i < e.body.numColliders(); i++) e.body.collider(i).setCollisionGroups(propGroup);
+    updateGroups(e);
   }
   function contact(a, b, started) {
     if (!started) return;
@@ -271,7 +292,7 @@ export function createPhysics(solids = []) {
     const { x, y, z } = e.body.worldCom();
     for (const guest of guests.keys()) {
       if (guest === flight.thrower) continue;
-      const range = Math.hypot(x - guest.x, z - guest.z, Math.max(0, y - guest.height));
+      const range = Math.hypot(x - guest.x, z - guest.z, Math.max(0, y - guest.height + (guest.lowered || 0), -y));
       if (y > 0.28 && range < flight.closest) {
         flight.closest = range;
         flight.guest = guest;
@@ -314,7 +335,13 @@ export function createPhysics(solids = []) {
       if (flights.size) for (const [guest, body] of guests) {
         // The room can sleep between throws. Don't impart the velocity of
         // an entire walk to the first prop after resuming simulation.
-        const pos = { x: guest.x, y: guest.height / 2, z: guest.z };
+        const sit = guest.rest || 0, sleep = guest.sleep || 0;
+        const drop = (guest.lowered || 0) / 2;
+        const pos = { x: guest.x, y: guest.height * (0.5 - 0.19 * sit - 0.205 * sleep) - drop, z: guest.z };
+        body.collider(0).setHalfHeight(guest.height * (0.5 - 0.19 * (sit - sleep)) - drop - 0.24);
+        if (guest.camping || guest.clerk) {
+          body.setRotation(new Quaternion().setFromEuler(new Euler(-Math.PI / 2 * sleep, guest.yaw, 0, 'YXZ')), false);
+        }
         body.setTranslation(pos, false);
       }
       world.step(events);
@@ -328,7 +355,7 @@ export function createPhysics(solids = []) {
       });
     }
     for (const e of entries.values()) {
-      if (e.place || (!e.held && !e.body.isSleeping()) || (e.held && e.body.isMoving())) moving = true;
+      if (e.place || (!e.held && !e.body.isFixed() && !e.body.isSleeping()) || (e.held && e.body.isMoving())) moving = true;
     }
     active = moving;
     return moving;
@@ -341,17 +368,29 @@ export function createPhysics(solids = []) {
     return { object: entry?.object, pose: entry && poseOf(entry.body), distance: hit.timeOfImpact,
       point: ray.at(hit.timeOfImpact, new Vector3()), normal: hit.normal };
   }
+  function trashContents() {
+    const workshop = [], store = [];
+    // Body origins are on the original bottom face, even for overturned props.
+    // Use the live centre of mass so reaching into a bin immediately saves an item.
+    for (const { body, held, object } of entries.values()) {
+      if (held) continue;
+      const center = body.worldCom();
+      if (inBin(center, bin)) workshop.push(object);
+      else if (inBin(center, storeBin)) store.push(object);
+    }
+    return { workshop, store };
+  }
   function changes(sleepingOnly = false) {
     const result = {};
     for (const [key, e] of entries) {
-      if (e.held || e.place || (sleepingOnly && !e.body.isSleeping())) continue;
+      if (e.held || e.place || e.body.isFixed() || (sleepingOnly && !e.body.isSleeping())) continue;
       const pos = poseOf(e.body);
       if (moved(e.object.pos, pos)) result[key] = pos;
     }
     return result;
   }
   return {
-    sync, reset, release, spill, step, cast, changes, visitors, lift, slideDoor,
+    sync, reset, release, spill, step, cast, changes, trashContents, visitors, lift, slideDoor,
     launch(key, linear) { contents.set(key, { linear, angular: { x: -4.8, y: 2.1, z: 1.2 } }); },
     get opening() { return opening; },
     borrowed: key => !!entries.get(key)?.courier,
@@ -365,7 +404,7 @@ export function createPhysics(solids = []) {
         const node = nodes.get(key);
         if (!node) continue;
         const { body } = entry;
-        const asleep = body.isSleeping();
+        const asleep = body.isFixed() || body.isSleeping();
         if (asleep && entry.renderedAsleep) continue;
         entry.renderedAsleep = asleep;
         node.position.copy(body.translation());

@@ -1,5 +1,5 @@
-// The build supplies version, shell and kits. Let the previous worker finish
-// serving open tabs before deleting its shell and obsolete model revisions.
+// The build supplies version, shell and kits. Keep the previous shell active
+// until the player accepts an update or all windows have closed.
 const appCache = 'kito-app-' + version;
 const kitCache = 'kito-kits-v1';
 const routes = /^\/(?:build|hobby-room|my-collections(?:\/[^/]+)?)?\/?$/;
@@ -12,6 +12,19 @@ self.addEventListener('install', (event) => {
       integrity, cache: url.startsWith('/assets/') ? 'force-cache' : 'no-cache',
     }))
   )));
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'APPLY_UPDATE' || !event.source) return;
+  event.waitUntil((async () => {
+    // Another window may still need lazy chunks from the previous build.
+    const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (tabs.some(tab => tab.id !== event.source.id)) {
+      event.source.postMessage({ type: 'OTHER_WINDOWS' });
+      return;
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {

@@ -1,6 +1,6 @@
 import React, { memo, Suspense, useEffect, useMemo, useLayoutEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
-import { DoubleSide } from 'three';
+import { Color, DoubleSide, Matrix4 } from 'three';
 import { createManualDiagrams } from '../workbench/manualDiagrams.js';
 import { sprues } from './sandbox.js';
 import { pieceFrame } from './fitting.js';
@@ -60,17 +60,20 @@ function Manual({ model }) {
   </>;
 }
 
-const Piece = memo(function Piece({ mesh, item, slot, hot, attached, input, physicsKey }) {
+const Piece = memo(function Piece({ mesh, item, slot, hot, attached, held, input, physicsKey }) {
   const frame = useMemo(() => pieceFrame(mesh, slot), [mesh, slot]);
   useObjectShape(input, physicsKey, attached ? null : frame);
   const { scale, rotation, center, lift } = frame;
   const paint = partPaint(slot.id, item.model.parts[slot.id], item.kit);
-  return <group position-y={attached ? 0 : lift} scale={scale} rotation={rotation}>
-    <mesh geometry={mesh.geometry} position={center} castShadow receiveShadow>
-      <meshLambertMaterial color={hot ? '#ffffff' : attached ? '#b1c9cb' : paint.color}
-        emissive={hot ? '#555555' : '#000000'} side={DoubleSide} flatShading />
-    </mesh>
-  </group>;
+  return <>
+    <group position-y={attached ? 0 : lift} scale={scale} rotation={rotation}>
+      <mesh geometry={mesh.geometry} position={center} castShadow receiveShadow>
+        <meshLambertMaterial color={hot ? '#ffffff' : attached ? '#b1c9cb' : paint.color}
+          emissive={hot ? '#555555' : '#000000'} side={DoubleSide} flatShading />
+      </mesh>
+    </group>
+    {!attached && !held && <LooseFrame size={frame.size} hot={hot} />}
+  </>;
 });
 
 function RailNumbers({ tray }) {
@@ -94,12 +97,17 @@ function RailNumbers({ tray }) {
 
 function Sprue({ item, tray, parts, hot, cutting }) {
   const { kit } = item;
-  const active = tray.slots.filter(({ id }) => !kit.cut?.includes(id) && !kit.fitted.includes(id));
+  const active = useMemo(() => tray.slots.filter(({ id }) => !kit.cut?.includes(id) && !kit.fitted.includes(id)),
+    [tray, kit.cut, kit.fitted]);
+  const frames = useMemo(() => active.map(slot => ({
+    x: slot.x, y: 0.02, z: slot.z, w: slot.w * 0.88, d: slot.d * 0.8, hot: hot === slot,
+  })), [active, hot]);
   return <>
     {[-1, 1].map(s => <Block key={s} position={[s * 0.324, 0.018, 0]} size={[0.013, 0.014, 0.345]} color={rail} />)}
     {Array.from({ length: tray.rows + 1 }, (_, i) =>
       <Block key={i} position={[0, 0.018, (i / tray.rows - 0.5) * 0.32]} size={[0.65, 0.012, 0.01]} color={rail} />)}
     <RailNumbers tray={tray} />
+    {!!frames.length && <PartFrames frames={frames} />}
     {active.map(slot => <group key={slot.id} position={[slot.x, 0.018, slot.z]}>
       <Block position={[0, 0, -slot.d * 0.27]} size={[0.006, 0.006, slot.d * 0.54]}
         color={hot === slot ? '#111111' : rail} />
@@ -112,15 +120,18 @@ function Sprue({ item, tray, parts, hot, cutting }) {
   </>;
 }
 
-function Parts({ item, tray, slot, hot, cutting, input, physicsKey }) {
+function Parts({ item, tray, slot, hot, held, cutting, input, physicsKey }) {
   const parts = useKitParts(item.model);
-  return slot ? <Piece mesh={parts[slot.id]} item={item} slot={slot} hot={!!hot} input={input} physicsKey={physicsKey} />
+  return slot ? <Piece mesh={parts[slot.id]} item={item} slot={slot} hot={!!hot} held={held} input={input} physicsKey={physicsKey} />
     : <Sprue {...{ item, tray, parts, hot, cutting }} />;
 }
 
 function Contents({ available, ...props }) {
   const fallback = props.tray ? <Sprue {...props} /> :
-    <Block size={[0.064, 0.02, 0.04]} color="#bccbcf" position={[0, 0.01, 0]} />;
+    <>
+      <Block size={[0.064, 0.02, 0.04]} color="#bccbcf" position={[0, 0.01, 0]} />
+      {!props.held && <LooseFrame size={[0.064, 0.02, 0.04]} hot={props.hot} />}
+    </>;
   return available ? <RenderBoundary fallback={fallback} onError={() => {}}>
     <Suspense fallback={fallback}><Parts {...props} /></Suspense>
   </RenderBoundary> : fallback;
@@ -197,14 +208,45 @@ function Cutter({ jaws }) {
   </group>;
 }
 
-export function Footprint({ size, color = '#ffffff' }) {
-  const [w, , d] = size;
-  const length = Math.min(0.072, w / 3, d / 3);
-  return [-1, 1].flatMap(x => [-1, 1].map(z =>
-    <group key={x + ',' + z} position={[x * (w / 2 + 0.012), 0.004, z * (d / 2 + 0.012)]}>
-      <mesh position={[-x * length / 2, 0, 0]}><boxGeometry args={[length, 0.003, 0.006]} /><meshBasicMaterial color={color} /></mesh>
-      <mesh position={[0, 0, -z * length / 2]}><boxGeometry args={[0.006, 0.003, length]} /><meshBasicMaterial color={color} /></mesh>
-    </group>));
+// Draw the corner marks for a whole sprue in one call. They stay in the
+// part's local space and never add colliders or intercept the picking ray.
+function PartFrames({ frames }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    const matrix = new Matrix4(), color = new Color();
+    let i = 0;
+    for (const { x, y, z, w, d, hot, placement } of frames) {
+      const length = Math.min(w, d, 0.216) * (placement ? 1 / 3 : hot ? 0.3 : 0.21);
+      const line = placement ? 0.006 : hot ? 0.0045 : 0.003;
+      color.set(hot || placement ? '#ffffff' : '#000000');
+      for (const a of [-1, 1]) for (const b of [-1, 1]) {
+        const u = x + a * w / 2, v = z + b * d / 2;
+        mesh.setMatrixAt(i, matrix.makeScale(length, 0.003, line).setPosition(u - a * length / 2, y, v));
+        mesh.setColorAt(i++, color);
+        mesh.setMatrixAt(i, matrix.makeScale(line, 0.003, length).setPosition(u, y, v - b * length / 2));
+        mesh.setColorAt(i++, color);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [frames]);
+  return <instancedMesh ref={ref} args={[undefined, undefined, frames.length * 8]}>
+    <boxGeometry /><meshBasicMaterial />
+  </instancedMesh>;
+}
+
+function LooseFrame({ size: [w, h, d], hot }) {
+  // Give even a very thin antenna a visible footprint on the mat.
+  const frames = useMemo(() => [{ x: 0, y: h / 2, z: 0, hot,
+    w: Math.max(w + 0.018, 0.055), d: Math.max(d + 0.018, 0.055) }], [w, h, d, hot]);
+  return <PartFrames frames={frames} />;
+}
+
+export function Footprint({ size: [w, , d] }) {
+  const frames = useMemo(() => [{ x: 0, y: 0.004, z: 0, w: w + 0.024, d: d + 0.024, placement: true }], [w, d]);
+  return <PartFrames frames={frames} />;
 }
 
 export const LooseObject = memo(function LooseObject({ object, page, active, held, cutting, progress, available, input }) {
@@ -213,7 +255,7 @@ export const LooseObject = memo(function LooseObject({ object, page, active, hel
   const footprint = input.current.shapes.get(key)?.size ?? size;
   let body;
   switch (type) {
-    case 'stock': case 'catalog': body = null; break; // Drawn by StockBatches.
+    case 'cardboard': case 'mini': case 'stock': case 'catalog': body = null; break; // Drawn by StockBatches.
     case 'snack': case 'sample': case 'paintPack': body = <Merchandise object={object} />; break;
     case 'brushes': body = <Brushes tool={object.tool} />; break;
     case 'brush': body = <Brush color={object.load?.color} />; break;
@@ -221,14 +263,14 @@ export const LooseObject = memo(function LooseObject({ object, page, active, hel
     case 'cutter': body = <Cutter jaws={(1 - progress) * 0.069} />; break;
     case 'manual': body = page !== null && available ? <RenderBoundary fallback={<Manual model={item.model} />} onError={() => {}}><Pages model={item.model} page={page} /></RenderBoundary> : <Manual model={item.model} />; break;
     case 'lid': body = <>
-      <Block position={[0, h / 2, 0]} size={size} color="#e7dac0" />
+      <Block position={[0, h / 2, 0]} size={size} color="#ffffff" />
       <Print url={item.model.cover} rotation={flat} position={[0, h + 0.001, 0]} w={w} h={d} lit />
     </>; break;
     case 'box': body = object.open ? <OpenBox object={object} available={available} />
       : <Carton model={item.model} width={w} rotation={flat}
           position={[0, h / 2, 0]} highlight={!!active && object.rack} />; break;
     case 'model': body = <ModelObject item={item} ids={object.ids} input={input} physicsKey={key} width={w} available={available} />; break;
-    default: body = <Contents {...{ item, tray, slot, available, cutting, input }} physicsKey={key} hot={slot ? active : active?.slot} />;
+    default: body = <Contents {...{ item, tray, slot, available, cutting, input, held }} physicsKey={key} hot={slot ? active : active?.slot} />;
   }
   const root = useRef(null);
   useLayoutEffect(() => {

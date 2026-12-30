@@ -101,7 +101,7 @@ export function PartDialog({ type, model, codes, kit, id, removal, assets, onClo
         <h2 id="part-title">{title}</h2>
         {inspect ? <>
           <div className="inspection" aria-label="Rotate and zoom part">
-            <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 45 }}>
+            <Canvas frameloop="demand" dpr={window.devicePixelRatio} camera={{ fov: 45 }}>
               <Inspection part={assets.meshes[id]} definition={model.parts[id]} kit={kit} id={id} />
             </Canvas>
           </div>

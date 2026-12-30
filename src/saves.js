@@ -134,3 +134,24 @@ export function importSave({ file, local, changes, conflicts }, models, keepBoth
   writeAll(writes);
   return selected;
 }
+
+// Only remove Kito's own game data. Offline assets are shared by every playthrough.
+export function clearGame(models, storage = localStorage) {
+  const names = new Set([selectionKey, SAVED_COLORS_KEY]);
+  for (const model of models) {
+    for (const key of [storageKey(model), model.previousStorageKey]) {
+      if (key) { names.add(key); names.add(key + ':place'); }
+    }
+  }
+  const removed = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key?.startsWith('kito:') || names.has(key)) removed.push([key, storage.getItem(key)]);
+  }
+  try {
+    for (const [key] of removed) storage.removeItem(key);
+  } catch (error) {
+    for (const [key, value] of removed) storage.setItem(key, value);
+    throw error;
+  }
+}

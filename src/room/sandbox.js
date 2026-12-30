@@ -1,11 +1,11 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { createTrays } from '../../models/trays.js';
 import { mates, sectionsOf } from '../workbench/kit.js';
-import { halfRoom, island, plinth, rackPosition } from './navigation.js';
-import { shop } from './shop/layout.js';
+import { bin, halfRoom, island, plinth, rackPosition } from './navigation.js';
+import { counter, shop } from './shop/layout.js';
 import { paintKits } from '../paintKits.js';
 
-export const layoutKey = 'kito:room-layout-v1';
+export const layoutKey = 'kito:room-layout-v3';
 export const keyFor = (item, type, id = '') => item.id + ':' + type + (id ? ':' + id : '');
 export const at = (x, y, z, yaw = 0) => ({ x, y, z, yaw });
 export const boxHome = at(island.bench, 0.835, 0.13);
@@ -34,16 +34,69 @@ export function sprues(model) {
 
 export function readLayout(item) {
   try {
-    const saved = JSON.parse(localStorage.getItem(layoutKey));
+    const current = localStorage.getItem(layoutKey);
+    const previous = current ?? localStorage.getItem('kito:room-layout-v2');
+    const saved = JSON.parse(previous ?? localStorage.getItem('kito:room-layout-v1'));
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-      return Object.fromEntries(Object.entries(saved).filter(([, p]) => p &&
+      const layout = Object.fromEntries(Object.entries(saved).filter(([, p]) => p === null || p &&
         [p.x, p.y, p.z, p.yaw].every(Number.isFinite) && p.x >= -halfRoom && p.x <= shop.right &&
         (p.x <= halfRoom || (p.z >= shop.back && p.y < shop.height + 0.05)) &&
         Math.abs(p.z) <= halfRoom && p.y >= -0.05 && p.y < 5.65 &&
         (!p.q || (Array.isArray(p.q) && p.q.length === 4 && p.q.every(Number.isFinite) && Math.abs(Math.hypot(...p.q) - 1) < 0.001))));
+      // Move saved bin contents once, before the sofa occupies the old corner.
+      // Leave new items placed on the sofa at their saved positions.
+      if (previous == null) for (const pos of Object.values(layout)) {
+        if (pos && Math.abs(pos.x + 7.12) < bin.radius && Math.abs(pos.z - 7.12) < bin.radius &&
+            pos.y > 0.06 && pos.y < bin.height + 0.2) {
+          pos.x += bin.x + 7.12;
+          pos.z += bin.z - 7.12;
+        }
+      }
+      // Relocate only stacks from the two former spawn patches occupied by
+      // the new sleeping pad and tent. Keep each box's height and rotation.
+      if (current == null) for (const [key, pos] of Object.entries(layout)) {
+        if (!pos) continue;
+        // The new checkout laptop needs a little more room on either side.
+        if (key === 'shop:reading' && Math.abs(pos.x - counter.x) < 0.04 && Math.abs(pos.z - 3.36) < 0.04 &&
+            Math.abs(pos.y - counter.top) < 0.03) pos.z = 3.17;
+        if (!key.startsWith('cardboard:')) continue;
+        if (Math.hypot(pos.x + 6.95, pos.z + 1.59) < 0.25) { pos.x -= 0.23; pos.z -= 2.47; }
+        if (Math.hypot(pos.x - 7.15, pos.z - 0.14) < 0.25) { pos.x -= 3.9; pos.z += 5.47; }
+      }
+      return layout;
     }
   } catch { /* Use the starter layout. */ }
   return item.kit.fitted.length ? {} : { [keyFor(item, 'box')]: boxHome };
+}
+
+// Missing positions spawn permanent props at their defaults. Mark those as
+// removed instead. Disposable items can release their keys for the next order.
+export function emptyTrash(layout, contents) {
+  const next = { ...layout };
+  for (const { key } of contents) {
+    if (/^shop:(snack|empty):/.test(key)) delete next[key];
+    else next[key] = null;
+  }
+  return next;
+}
+
+function sectionHome(section) {
+  return section ? offset(boxHome, -(section % 4) * 0.74, Math.floor(section / 8) * 0.28,
+    Math.floor(section / 4) % 2 ? -0.56 : 0) : boxHome;
+}
+
+export function recoverKit(layout, item) {
+  // A null patch clears a stored marker, restoring the default position or
+  // packing the item back into its box. Loose builds also need a place to land.
+  const changes = Object.fromEntries(Object.entries(layout).filter(([key, pos]) =>
+    pos === null && key.startsWith(item.id + ':')));
+  const box = keyFor(item, 'box');
+  if (layout[box] === null) changes[box] = boxHome;
+  for (const [section, ids] of sectionsOf(item.kit).entries()) {
+    const key = keyFor(item, 'model', section ? ids[0] : null);
+    if (layout[key] === null) changes[key] = sectionHome(section);
+  }
+  return changes;
 }
 
 export function offset(pos, x, y, z) {
@@ -76,12 +129,12 @@ export function unpackRemaining(item, pose, layout) {
   let height = 0.014;
   for (const tray of trays.toReversed()) {
     const key = keyFor(item, 'sprue', tray.letter);
-    if (layout[key]) continue;
+    if (key in layout) continue;
     result[key] = offset(pose, 0, height, 0);
     height += 0.041;
   }
   const key = keyFor(item, 'manual');
-  if (!layout[key]) result[key] = offset(pose, 0, height, 0);
+  if (!(key in layout)) result[key] = offset(pose, 0, height, 0);
   return result;
 }
 
@@ -91,7 +144,7 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
     const key = 'brushes:' + i;
     const tool = 'brush:' + i;
     all.push({ key, type: 'brushes', size: [0.17, 0.37, 0.17], pos: layout[key] ?? at(x, 0.835, 0.122),
-      tool: layout[tool] ? null : tool });
+      tool: tool in layout ? null : tool, brushKey: tool });
     if (layout[tool]) all.push({ key: tool, type: 'brush', size: [0.036, 0.032, 0.34], pos: layout[tool], load: loads[tool] });
   }
   for (const kit of paintKits) bottles.forEach(({ pos: [x, y, z] }, i) => {
@@ -114,10 +167,11 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
     const lid = placed('lid');
     const index = boxes.indexOf(item);
     if (box) {
-      const next = !lid ? null : !placed('manual') ? { type: 'manual' }
-        : trays.find((t) => !placed('sprue', t.letter));
+      const open = lid !== undefined;
+      const next = !open ? null : placed('manual') === undefined ? { type: 'manual' }
+        : trays.find((t) => placed('sprue', t.letter) === undefined);
       const inside = next?.letter ? { type: 'sprue', tray: next } : next;
-      add('box', [0.72, lid ? 0.124 : 0.164, depth], box, null, { inside, open: !!lid });
+      add('box', [0.72, open ? 0.124 : 0.164, depth], box, null, { inside, open });
     } else if (index !== -1) {
       const [x, y, z] = rackPosition(index);
       const width = Math.min(0.75, model.coverAspect * 0.398);
@@ -144,10 +198,8 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
       if (pos || i >= 0 || (selected === item && ids.length < model.partIds.length)) {
         const shelf = !pos && i >= 0;
         const width = shelf ? 0.584 : modelWidth;
-        const fallback = section ? offset(boxHome, -(section % 4) * 0.74, Math.floor(section / 8) * 0.28,
-          Math.floor(section / 4) % 2 ? -0.56 : 0) : boxHome;
         add('model', [width, 0.235, model.category === 'car' ? 0.46 : width],
-          pos ?? (shelf ? at(...plinth(i)) : fallback), id, { shelf, ids, section });
+          pos ?? (shelf ? at(...plinth(i)) : sectionHome(section)), id, { shelf, ids, section });
       }
     }
   }

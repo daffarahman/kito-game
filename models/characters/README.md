@@ -1,6 +1,6 @@
 # Workshop visitors
 
-These four original GLBs are by [Elbolillo](https://sketchfab.com/Elbolilloduro), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+These four visitors are adapted from GLBs by [Elbolillo](https://sketchfab.com/Elbolilloduro), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 | File | Source |
 | --- | --- |
@@ -9,4 +9,6 @@ These four original GLBs are by [Elbolillo](https://sketchfab.com/Elbolilloduro)
 | `male.glb` | [Character_ Male](https://sketchfab.com/3d-models/character--male-67368ece5a8d47e7aeffbe2253f6bdd5) |
 | `male-alt.glb` | [Character_ Male_01](https://sketchfab.com/3d-models/character--male-01-4d6197eb065045648ba952baeed01341) |
 
-The source files retain their embedded credits. Kito scales the models, changes material shading and poses their skeletons at runtime in [rig.js](../../src/room/visitors/rig.js).
+The cat in `cat.glb` is adapted from [PSX-Styled Cat](https://sketchfab.com/3d-models/psx-styled-cat-0a735322f91c4c4c85981ba28ed59d48) by [monke](https://sketchfab.com/kraighummperdink), also under CC BY 4.0.
+
+The optimized files retain embedded credits and joint names. The [import script](../../scripts/models/room.mjs) strips animation clips and compresses textures and geometry. Kito scales the models, changes material shading and poses their skeletons in [rig.js](../../src/room/visitors/rig.js) and [catRig.js](../../src/room/visitors/catRig.js).

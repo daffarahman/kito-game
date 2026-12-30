@@ -1,8 +1,32 @@
-// Stay sharp on high-density screens without allocating a supersampled 4K
-// buffer. Only reduce the 3D buffer when consecutive active frames are slow.
+// Only Auto adapts to sustained slow frames. Native always uses the display pixel ratio.
 const scales = [1, 0.84, 0.7, 0.58];
-export const resolutions = [240, 360, 480, 720, 0];
+export const resolutions = ['native', 240, 360, 480, 720, 0];
+export const shadowSizes = [0, 1024, 2048];
+export const profiles = {
+  Eco: { resolution: 480, shadows: 0 },
+  Balanced: { resolution: 0, shadows: 1024 },
+  High: { resolution: 'native', shadows: 2048 },
+};
+
+export function profileName({ resolution, shadows }) {
+  return Object.keys(profiles).find(name =>
+    profiles[name].resolution === resolution && profiles[name].shadows === shadows) ?? 'Custom';
+}
+
+export function preferences(saved, touch = false) {
+  // v3 introduced explicit resolution choices. Preserve those on upgrade.
+  const current = saved?.graphicsVersion === 3 && resolutions.includes(saved.resolution);
+  return {
+    muted: saved?.muted === true,
+    sensitivity: Number.isFinite(saved?.sensitivity) ? Math.min(2.5, Math.max(0.35, saved.sensitivity)) : 1,
+    graphicsVersion: 3,
+    resolution: current ? saved.resolution : profiles.Balanced.resolution,
+    shadows: current && shadowSizes.includes(saved.shadows) ? saved.shadows : current && !touch ? 2048 : 1024,
+  };
+}
+
 export function renderDpr(width, height, pixelRatio, level = 0, resolution = 0) {
+  if (resolution === 'native') return pixelRatio;
   if (resolution && resolutions.includes(resolution)) return Math.min(resolution / height, 2, Math.sqrt(2304000 / (width * height)));
   const native = Math.min(pixelRatio, 2, Math.sqrt(2304000 / (width * height)));
   const floor = Math.min(native, Math.sqrt(700000 / (width * height)));

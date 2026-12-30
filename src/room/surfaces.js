@@ -1,4 +1,5 @@
-import { CanvasTexture, MirroredRepeatWrapping, SRGBColorSpace } from 'three';
+import { kitBlue, kitMark, kitWhite } from '../kitCover.js';
+import { CanvasTexture, MirroredRepeatWrapping, RepeatWrapping, SRGBColorSpace } from 'three';
 
 function randomStream(seed) {
   return () => {
@@ -16,6 +17,38 @@ export function print(width, height, draw) {
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 4;
+  return map;
+}
+
+// Keep wear fixed to the material, including in photos and at native resolution.
+export function speckle(c, w, h, strength) {
+  const rng = randomStream(103 * w + h);
+  const image = c.getImageData(0, 0, w, h);
+  const data = image.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const delta = (rng() + rng() - 1) * strength;
+    for (let j = 0; j < 3; j++) data[i + j] += delta;
+  }
+  c.putImageData(image, 0, 0);
+}
+
+// Neutral paint grain for tinted props. The coarser scuffs survive mipmapping.
+export function wornPaint() {
+  const map = print(128, 128, (c, w, h) => {
+    const rng = randomStream(37);
+    fill(c, '#e0e0e0', 0, 0, w, h);
+    for (let i = 0; i < 380; i++) {
+      const size = 2 + rng() * 12;
+      fill(c, i % 2 ? '#422f2317' : '#ffffff60', rng() * w, rng() * h, size, size * rng());
+    }
+    for (let i = 0; i < 450; i++) {
+      const x = Math.floor(rng() * w), y = Math.floor(rng() * h);
+      fill(c, '#24211f52', x, y, 1 + Math.floor(rng() ** 6 * 10), 1);
+      fill(c, '#ffffffad', x, y + 1, 1, 1);
+    }
+    speckle(c, w, h, 57);
+  });
+  map.wrapS = map.wrapT = RepeatWrapping;
   return map;
 }
 
@@ -134,21 +167,16 @@ export function paintLabel() {
 
 export function boxLabel(model, mark) {
   return print(384, 68, (c, w, h) => {
-    fill(c, '#d43421', 0, 0, 72, h);
-    c.globalCompositeOperation = 'destination-out';
-    c.drawImage(mark, 5, 22, 62, 23);
-    c.globalCompositeOperation = 'destination-over';
-    fill(c, '#f2ead4', 0, 0, w, h);
-    c.globalCompositeOperation = 'source-over';
-    fill(c, '#263739', 72, h - 12, w - 72, 7);
-    c.fillStyle = '#22302e';
+    kitMark(c, mark, 72, h);
+    fill(c, kitWhite, 72, 0, w - 72, h);
+    c.fillStyle = kitBlue;
     c.font = 'bold 22px sans-serif';
-    c.fillText(model.name.toUpperCase(), 84, 29, 228);
+    c.fillText(model.name.toUpperCase(), 84, 32, 228);
     c.font = 'bold 12px monospace';
-    c.fillText('MODEL KIT   /   ' + model.partIds.length + ' PARTS', 85, 46);
+    c.fillText('MODEL KIT   /   ' + model.partIds.length + ' PARTS', 85, 51);
     const rand = randomStream(model.partIds.length);
     for (let x = 326; x < 374; x += 2 + Math.floor(rand() * 3)) {
-      fill(c, '#292824', x, 10, 1 + Math.floor(rand() * 2), 36);
+      fill(c, kitBlue, x, 10, 1 + Math.floor(rand() * 2), 36);
     }
   });
 }

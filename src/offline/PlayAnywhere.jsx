@@ -3,7 +3,6 @@ import { Download, Trash2 } from 'lucide-react';
 import { models } from '../../models/index.js';
 import { createSave, importSave, parseSave, previewSave } from '../saves.js';
 import { useOffline } from './OfflineProvider.jsx';
-import './offline.css';
 
 const size = (bytes) => (bytes / 1e6).toFixed(1) + ' MB';
 
@@ -40,8 +39,13 @@ export function KitDownload({ model }) {
 }
 
 function Downloads() {
-  const { online, saved, pending, status, error, catalog, toggle } = useOffline();
+  const { online, saved, pending, status, error, catalog, toggle, update } = useOffline();
   return <>
+    {update.available && <button type="button" className="room-button" disabled={!!pending || update.applying || (!online && !update.ready)}
+      onClick={update.ready ? update.apply : update.checkNow}>
+      {update.ready ? 'Restart to update Kito' : 'Check for updates'}
+    </button>}
+    {update.message && <p role="status">{update.message}</p>}
     <p role="status">{status || (online ? 'Download kits to build without a connection. Removing a download keeps your saves.'
       : 'You’re offline. Open a downloaded kit or connect to download more.')}</p>
     {error && <p role="alert">{error}</p>}

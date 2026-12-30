@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "kito-game",
+  "compatibility_date": "2026-12-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "kito.madebydap.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./dist",
+    // Keep /index.html directly fetchable for the worker's integrity check.
+    "html_handling": "none",
+    "not_found_handling": "single-page-application"
+  }
+}

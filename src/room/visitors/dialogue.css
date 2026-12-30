@@ -1,0 +1,71 @@
+.conversation {
+  --gold: #ff0;
+  position: fixed;
+  inset: auto 0 max(5dvh, env(safe-area-inset-bottom), 14px);
+  margin: auto;
+  padding: 0;
+  width: max-content;
+  max-width: min(660px, 100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  color: #fff;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  text-shadow: 1px 2px #000;
+  font-size: clamp(22px, 2.2vw, 28px);
+  overscroll-behavior: contain;
+}
+.conversation::backdrop { background: transparent; }
+.conversation[open] { display: grid; justify-items: center; gap: 12px; }
+.conversation-line, .replies button {
+  width: fit-content;
+  max-width: 100%;
+  background: rgb(0 0 0 / 50%);
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+}
+.conversation-line { padding: 9px 16px 11px; text-align: center; }
+.conversation-line h2 {
+  font-size: 0.8em;
+  margin: 0 0 3px;
+  color: #fff;
+}
+.conversation-line p { line-height: 1.04; overflow-wrap: anywhere; }
+.conversation-line p span { visibility: hidden; }
+#spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.replies { display: grid; gap: 5px; justify-items: start; max-width: 100%; }
+.replies button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px 6px 10px;
+  text-align: left;
+  font-size: 0.94em;
+  color: var(--gold);
+}
+.replies button::before {
+  content: '';
+  width: 12px;
+  height: 18px;
+  flex: none;
+  clip-path: polygon(0 0, 25% 0, 25% 17%, 50% 17%, 50% 33%, 75% 33%, 75% 44%, 100% 44%,
+    100% 56%, 75% 56%, 75% 67%, 50% 67%, 50% 83%, 25% 83%, 25% 100%, 0 100%);
+}
+.replies button:focus { outline: 0; }
+.replies button:focus::before, .replies:not(:focus-within) button:first-child::before { background: currentColor; }
+.replies button:active { transform: translateY(1px); }
+.replies kbd { min-width: 0.55em; text-align: center; }
+@media (any-pointer: coarse) {
+  .replies kbd { display: none; }
+}
+@media (max-height: 540px) and (min-width: 500px) {
+  .conversation[open] { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); align-items: center; font-size: 21px; }
+  .replies button { gap: 6px; padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .conversation[open] { animation: dialogue-in 145ms steps(4, end); }
+  @keyframes dialogue-in { from { transform: translateY(12px); } }
+  .replies button:focus::before { animation: dialogue-cursor 850ms steps(2, end) infinite alternate; }
+  @keyframes dialogue-cursor { to { transform: translateX(4px); } }
+}

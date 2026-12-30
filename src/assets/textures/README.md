@@ -1,6 +1,6 @@
 # Workshop wall art
 
-The workshop uses three local textures. The store keeps its original wall materials.
+The workshop, shop, and Kito Camp share the same floor on a two-metre grid, along with matching brick, basalt, and pendant lighting. Painted fixtures use a repeating grain and scuff texture. Printed signs and packaging have subtle baked-in noise.
 
 - [Black stone](black-stone.webp) is a 768 × 768 WebP.
 - [Chalkboards](chalkboards.webp) is a 1344 × 672 WebP with three posters. The workshop uses the sayings [Just One More Kit](https://www.redbubble.com/i/t-shirt/Just-One-More-Kit-Scale-Modeling-by-dsign-prints/145151738/lrcw), [But first, coffee](https://extremecouponingmom.ca/wp-content/uploads/2020/09/Free-Coffee-Bar-Signs-Package.pdf) and “Good Things Take Time”. The lettering and illustrations were generated for this room.

@@ -1,5 +1,6 @@
 {
-  "name": "kito-model-workshop",
+  "name": "kito-game",
+  "packageManager": "pnpm@11.25.0",
   "private": true,
   "type": "module",
   "imports": {
@@ -13,10 +14,14 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test",
-    "prepare-kit": "node scripts/models/prepare.mjs"
+    "prepare-kit": "node scripts/models/prepare.mjs",
+    "prepare-room": "node scripts/models/room.mjs",
+    "check": "pnpm test && pnpm build && node scripts/check-build.mjs",
+    "deploy": "pnpm check && wrangler deploy"
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.19.3",
+    "@fontsource/barlow-semi-condensed": "6.0.1",
     "@fontsource/jersey-10": "5.2.7",
     "@react-three/fiber": "^9.4.0",
     "lucide-react": "^0.468.0",
@@ -27,8 +32,14 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.19.3",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "gltf-validator": "2.0.0-dev.3.10",
     "pngjs": "7.0.0",
+    "sharp": "0.35.6",
     "vite": "^7.2.0",
-    "vite-plugin-wasm": "3.5.0"
+    "vite-plugin-wasm": "3.5.0",
+    "wrangler": "^4.177.0"
   }
 }

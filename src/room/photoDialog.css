@@ -1,0 +1,40 @@
+.photo-dialog {
+  --gold: #ffcb53;
+  width: min(390px, 94vw);
+  max-width: none;
+  max-height: 96dvh;
+  padding: clamp(14px, 3vmin, 24px);
+  border: 1px solid #64666a;
+  background: #191b20;
+  color: white;
+  pointer-events: auto;
+  box-shadow: 0 16px 60px #0008;
+}
+.photo-dialog::backdrop { background: #0b0d11bd; }
+.photo-dialog[data-preview=true] { width: min(920px, 94vw); }
+.photo-dialog h2, .photo-actions, .photo-actions button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.photo-dialog h2 { margin-bottom: 20px; font-size: 32px; }
+.photo-dialog h2 svg { color: var(--gold); }
+.photo-dialog img {
+  display: block;
+  width: 100%;
+  max-height: calc(96dvh - 178px);
+  object-fit: contain;
+  background: #101114;
+}
+.photo-dialog p { color: #ffbc99; }
+.photo-actions { margin-top: 20px; justify-content: flex-end; }
+.photo-actions button {
+  justify-content: center;
+  min-width: min(112px, 34vw);
+  padding: 8px clamp(10px, 2vw, 20px);
+  background: #36393f;
+}
+.photo-actions svg { width: 19px; }
+.photo-actions button:last-child { color: #17191e; background: var(--gold); }
+.photo-actions button:last-child:enabled:hover { background: #ffdd86; }
+.photo-actions button:focus-visible { outline-offset: 3px; }

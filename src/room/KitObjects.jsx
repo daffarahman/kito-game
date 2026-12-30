@@ -18,9 +18,10 @@ export function Print({ url, position, rotation, w, h, lit = false }) {
 }
 
 export function Block({ size, color, map, position, ...props }) {
+  const { wear } = useShop();
   return <mesh position={position} castShadow receiveShadow {...props}>
     <boxGeometry args={size} />
-    <meshLambertMaterial color={color} map={map} />
+    <meshLambertMaterial color={color} map={map || wear} />
   </mesh>;
 }
 
@@ -28,7 +29,7 @@ export function Carton({ model, width = 0.68, highlight, ...props }) {
   const h = width / model.coverAspect;
   const label = useShop().boxLabels.get(model.cover);
   return <group {...props}>
-    <Block size={[width * 0.994, h * 0.993, width * 0.217]} color="#b7ac99" />
+    <Block size={[width * 0.994, h * 0.993, width * 0.217]} color="#ffffff" />
     <Block size={[width, h, width * 0.18]} map={label} position={[0, 0, width * 0.028]} />
     <Print url={model.cover} position={[0, 0, width * 0.119]} w={width} h={h} lit />
     {highlight && <mesh position={[0, 0, -0.001]}>

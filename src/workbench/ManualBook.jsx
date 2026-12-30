@@ -1,6 +1,23 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { drawKitCover } from '../kitCover.js';
+import logo from '../assets/brand/kito.svg';
 import { createManualDiagrams } from './manualDiagrams.js';
 import './manual.css';
+
+function ManualCover({ model }) {
+  const cover = useRef(null);
+  useEffect(() => {
+    const art = new Image(), mark = new Image();
+    art.src = model.cover;
+    mark.src = logo;
+    let active = true;
+    Promise.all([art.decode(), mark.decode()]).then(() => {
+      if (active) drawKitCover(cover.current, model, art, mark);
+    }).catch(() => { /* Keep the kit name visible if the artwork is unavailable. */ });
+    return () => { active = false; };
+  }, [model]);
+  return <canvas ref={cover} width="800" height="500" aria-hidden="true" />;
+}
 
 function Diagram({ diagrams, step }) {
   const canvas = useRef(null);
@@ -19,7 +36,7 @@ function Page({ side, step, model, diagrams, parts, number }) {
     <div className={`manual-page ${side}`}>
       {step === -1 ? <div className="manual-cover">
         <strong>MANUAL BOOK</strong>
-        <img src={model.cover} width="800" height="500" alt="" draggable={false} />
+        <ManualCover model={model} />
         <span>{model.name}</span>
       </div> : <>
         <Diagram diagrams={diagrams} step={step} />

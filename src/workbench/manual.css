@@ -79,7 +79,7 @@
   color: #272826;
 }
 .manual-cover strong { font-size: 5.3cqw; letter-spacing: -0.035em; }
-.manual-cover img { display: block; width: 100%; height: auto; }
+.manual-cover canvas { display: block; width: 100%; height: auto; }
 .manual-cover span { font-size: 3.6cqw; line-height: 1.2; font-weight: 600; }
 .manual-leaf { transform-style: preserve-3d; }
 .manual-leaf .manual-page {

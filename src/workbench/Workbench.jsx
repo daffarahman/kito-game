@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { zoomKey } from '../render/zoom.js';
+import PhotoDialog from '../room/PhotoDialog.jsx';
 import { Panel } from '../room/Library.jsx';
 import Workbench3D from './Workbench3D.jsx';
 import ManualBook from './ManualBook.jsx';
@@ -73,8 +74,7 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
   const [dragId, setDragId] = useState(null);
   const [lastFit, setLastFit] = useState(null);
   const [error, setError] = useState(false);
-  const [capturing, setCapturing] = useState(false);
-  const [photoError, setPhotoError] = useState('');
+  const [photoOpen, setPhotoOpen] = useState(false);
   const backRef = useRef(null);
   const returnedPart = useRef(null);
   const interaction = useRef();
@@ -194,7 +194,7 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
     selectPart(null);
     setDrawer('compact');
     setSelectedDecalId(null);
-    if (next === 'photo') setPhotoError('');
+    setPhotoOpen(false);
   }
 
   function changeTray(letter) {
@@ -268,7 +268,7 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
   }
 
   function keyDown(event) {
-    if (dialog || event.defaultPrevented || event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
+    if (dialog || photoOpen || event.defaultPrevented || event.target.closest?.('dialog, input, textarea, select, [contenteditable]')) return;
     const factor = zoomKey(event);
     if (factor !== undefined) {
       event.preventDefault();
@@ -349,24 +349,9 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
     changeMode('build');
   }
 
-  async function takePhoto() {
-    setCapturing(true);
-    setPhotoError('');
-    try {
-      const video = photoCamera.live ? photoCamera.videoRef.current : null;
-      const photo = await interaction.current?.capture(video, photoCamera.mirrored, deskPhoto && room.current.capture?.());
-      if (!photo) throw new Error('The renderer returned no photo');
-      const url = URL.createObjectURL(photo);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = model.slug + '.png';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    } catch {
-      setPhotoError('The photo could not be saved. Try the shutter again.');
-    } finally {
-      setCapturing(false);
-    }
+  function capturePhoto() {
+    const video = photoCamera.live ? photoCamera.videoRef.current : null;
+    return interaction.current?.capture(video, photoCamera.mirrored, deskPhoto && room.current.capture?.());
   }
 
   let modelStatus = '';
@@ -376,7 +361,7 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
     modelStatus = 'Loading model…';
   }
   const photoStatus = photoActive && (modelStatus || [
-    photoCamera.message, kit.fitted.length ? photoError : 'Fit a part to take a photo.',
+    photoCamera.message, !kit.fitted.length && 'Fit a part to take a photo.',
   ].filter(Boolean).join(' '));
 
   return (
@@ -416,9 +401,10 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
         {photoActive ? (
           <>
             <CameraSource {...photoCamera} />
-            <button className="shutter" type="button" aria-label="Take and download photo" title="Take and download photo"
-              disabled={!ready || error || !kit.fitted.length || photoCamera.opening} aria-disabled={capturing}
-              onClick={capturing ? undefined : takePhoto} />
+            <button className="shutter" type="button" aria-label="Take photo" title="Take photo"
+              disabled={!ready || error || !kit.fitted.length || photoCamera.opening}
+              onClick={() => setPhotoOpen(true)} />
+            {photoOpen && <PhotoDialog capture={capturePhoto} filename={model.slug + '.png'} close={() => setPhotoOpen(false)} />}
             {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
           </>
         ) : modelStatus && <p className="model-status hud-text" role="status">{modelStatus}</p>}

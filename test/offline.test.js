@@ -8,11 +8,12 @@ const origin = 'https://kito.test';
 const glb = '/assets/kits/curtiss-p40/kit-current.glb';
 const shell = { '/index.html': 'hash-a', '/assets/workbench.js': 'hash-b' };
 
-function worker() {
+function worker(tabs = ['game']) {
   const events = {};
   const removed = [];
   const assets = new Map();
   const cacheModes = new Map();
+  const messages = [];
   const caches = {
     keys: async () => ['other-app', 'kito-app-old', 'kito-app-current', 'kito-kits-v1'],
     delete: async (key) => removed.push(key),
@@ -27,7 +28,8 @@ function worker() {
   };
   runInNewContext(source, {
     self: { location: { origin }, addEventListener: (name, handler) => events[name] = handler,
-      clients: { claim: async () => {} } },
+      skipWaiting: async () => messages.push('activate'),
+      clients: { claim: async () => {}, matchAll: async () => tabs.map(id => ({ id })) } },
     version: 'current', shell, kits: { [glb]: { bytes: 430 } }, caches, URL, Response,
     Request: class { constructor(url, { integrity, cache }) {
       this.url = url;
@@ -39,12 +41,29 @@ function worker() {
   const dispatch = (type, request) => {
     let result;
     const capture = (promise) => { result = promise; };
-    events[type]({ request, waitUntil: capture, respondWith: capture });
+    events[type]({ request, waitUntil: capture, respondWith: capture, data: request,
+      source: { id: 'game', postMessage: data => messages.push(data.type) } });
     return result;
   };
   const get = (path, mode = 'cors', method = 'GET') => dispatch('fetch', { url: new URL(path, origin).href, mode, method });
-  return { dispatch, get, assets, removed, cacheModes };
+  return { dispatch, get, assets, removed, cacheModes, messages };
 }
+
+test('a new worker waits for the player to request a restart', async () => {
+  const { dispatch, messages } = worker();
+  await dispatch('install');
+  await dispatch('message', { type: 'UNRELATED' });
+  assert.deepEqual(messages, []);
+  await dispatch('message', { type: 'APPLY_UPDATE' });
+  assert.deepEqual(messages, ['activate']);
+});
+
+test('updating leaves another open game and its cached code intact', async () => {
+  const { dispatch, messages, removed } = worker(['game', 'other']);
+  await dispatch('message', { type: 'APPLY_UPDATE' });
+  assert.deepEqual(messages, ['OTHER_WINDOWS']);
+  assert.deepEqual(removed, []);
+});
 
 test('installation reuses hashed assets and revalidates stable URLs', async () => {
   const { dispatch, cacheModes } = worker();

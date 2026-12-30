@@ -4,16 +4,23 @@ import PlayAnywhere from '../offline/PlayAnywhere.jsx';
 import { displayArea, shelves } from '../collection.js';
 import { useOffline } from '../offline/OfflineProvider.jsx';
 import { mates, readProgress, sectionsOf } from '../workbench/kit.js';
-import { at, boxHome, cutterHome, joinSections, keyFor, layoutKey, objectsInRoom, offset, readLayout, sprues, unpackRemaining } from './sandbox.js';
+import { at, boxHome, cutterHome, emptyTrash, joinSections, keyFor, layoutKey, objectsInRoom, offset, readLayout,
+  recoverKit, sprues, unpackRemaining } from './sandbox.js';
+import { cardboardBoxes, scatterBoxes } from './cardboard.js';
+import { tidyRoom } from './tidy.js';
 import { joinedPose } from './fitting.js';
 import Laptop from './Laptop.jsx';
 import { createBoxAudio } from './boxAudio.js';
 import World from './World.jsx';
+import PhotoDialog from './PhotoDialog.jsx';
+import Dialogue from './visitors/Dialogue.jsx';
 import { Panel } from './Library.jsx';
+import { seatedView, taken } from './playerSeats.js';
 import { createInput } from './Player.jsx';
 import { bottles } from './furniture.js';
 import { FINISHES, paintPart } from '../workbench/finishes.js';
 import { paintKits } from '../paintKits.js';
+import { usePreferences } from './GraphicsSettings.jsx';
 import { island, shelfSwitches, viewpoints } from './navigation.js';
 import { models } from '../../models/index.js';
 import { dispense, snackKey, stock } from './shop/stock.js';
@@ -21,10 +28,6 @@ import { shopName } from './shop/layout.js';
 import './room.css';
 
 const Workbench = lazy(() => import('../workbench/Workbench.jsx'));
-
-function loadPreferences() {
-  try { return JSON.parse(localStorage.getItem('kito:workshop')) || {}; } catch { return {}; }
-}
 
 function Stick({ input }) {
   const stick = useRef();
@@ -97,7 +100,7 @@ function prompt(aim, held, other) {
   if (obj) return aim.inside ? 'Take out' : 'Pick up';
   if (aim?.control?.action) return aim.control.action;
   if (aim?.kind === 'switch') return aim.control.label;
-  if (aim?.kind === 'photo') return 'Save photo';
+  if (aim?.kind === 'photo') return 'Take photo';
   return '';
 }
 
@@ -127,11 +130,12 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   const [failed, setFailed] = useState(false);
   const [aim, setAim] = useState(null);
   const [locked, setLocked] = useState(false);
-  const [layout, setLayout] = useState(() => readLayout(item));
+  const [layout, setLayout] = useState(() => scatterBoxes(readLayout(item)));
+  const [standingPose, setStandingPose] = useState(null);
   const [hands, setHands] = useState([null, null]);
   const [loads, setLoads] = useState({});
   const paintKit = paintKits.find(k => k.id === game.paints.active);
-  const [prefs, setPrefs] = useState(() => ({ muted: false, sensitivity: 1, resolution: 480, psx: true, ...loadPreferences() }));
+  const [prefs, setPrefs] = usePreferences();
   const [mode, setMode] = useState('build');
   const [tray, setTray] = useState('A');
   const [rack, setRack] = useState(0);
@@ -141,6 +145,8 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   const [page, setPage] = useState(null);
   const [files, setFiles] = useState(false);
   const [laptopOpen, setLaptopOpen] = useState(false);
+  const [dialogue, setDialogue] = useState(null);
+  const resumeLook = useRef(false);
   const [admitted, setAdmitted] = useState(false);
   const timer = useRef();
   const input = useRef(null);
@@ -150,8 +156,10 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   const groups = useMemo(() => shelves(game.collection, game.order), [game.collection, game.order]);
   const boxes = useMemo(() => groups.shelf.slice(rack * 8, rack * 8 + 8), [groups, rack]);
   const display = useMemo(() => groups.display.slice(cabinet * 6, cabinet * 6 + 6), [groups, cabinet]);
-  const objects = useMemo(() => objectsInRoom(game.collection, boxes, display, layout, item, bottles, paintKit, loads)
-    .concat(stock(models, layout)), [game.collection, boxes, display, layout, item, paintKit, loads]);
+  const props = useMemo(() => objectsInRoom(game.collection, boxes, display, layout, item, bottles, paintKit, loads)
+    .concat(stock(models, layout), cardboardBoxes(layout)), [game.collection, boxes, display, layout, item, paintKit, loads]);
+  // Keep default positions available to the laptop's recovery controls only.
+  const objects = useMemo(() => props.filter(obj => layout[obj.key] !== null), [props, layout]);
   const [carried, other] = hands.map(key => objects.find(o => o.key === key));
   const switches = useMemo(() => [
     ...shelfSwitches('shelf', rack, Math.ceil(groups.shelf.length / 8)),
@@ -167,8 +175,10 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   const openPack = price ? 'Open · ' + price + ' credits' : 'Open at bench';
   const unpack = pack && carried && atPaintBench(aim);
   const action = unpack ? openPack : prompt(aim, carried, other);
-  const extra = pack ? (unpack || (!carried && pack === paintKit) ? '' : openPack) : special(focus, carried, reading);
-  const busy = failed || files || laptopOpen;
+  const extra = carried && aim?.kind === 'sit' ? aim.control.action : pack ? (unpack || (!carried && pack === paintKit) ? '' : openPack) : special(focus, carried, reading);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const paused = failed || files || laptopOpen || photoOpen;
+  const busy = paused || !!dialogue;
   const selected = carried?.item ?? aim?.object?.item ?? item;
   const sections = sectionsOf(selected.kit).length;
   const connection = carried && aim?.fit?.site.held === carried ? aim.fit : null;
@@ -177,11 +187,14 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   useLayoutEffect(() => {
     if (seat && p.seatedKit?.id !== item.id) p.seatedKit = item;
   }, [seat, item, p]);
+  useLayoutEffect(() => {
+    if (building || failed) { setDialogue(null); setPhotoOpen(false); }
+    if (building || failed || collectionRoute) stand();
+  }, [building, failed, collectionRoute]);
 
   useEffect(() => {
-    try { localStorage.setItem('kito:workshop', JSON.stringify(prefs)); } catch { /* Session only. */ }
     sound.current?.mute(prefs.muted);
-  }, [prefs]);
+  }, [prefs.muted]);
   useEffect(() => {
     try { localStorage.setItem(layoutKey, JSON.stringify(layout)); } catch { /* Session only. */ }
   }, [layout]);
@@ -246,13 +259,41 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   }
   function returnPaintBoxes() {
     const changes = {};
-    for (const obj of objects) {
+    for (const obj of props) {
       if (obj.type !== 'paintPack' || hands.includes(obj.key)) continue;
       p.physics.reset(obj.key, obj.home);
       changes[obj.key] = null;
     }
     patch(changes);
     say('Paint boxes returned to aisle 06');
+  }
+  function clearBins() {
+    const { workshop, store } = p.physics.trashContents();
+    const contents = workshop.concat(store);
+    if (!contents.length) return contents;
+    setLayout(previous => emptyTrash(previous, contents));
+    if (contents.some(o => o.key === page?.key)) setPage(null);
+    if (contents.some(o => o.key === aim?.object?.key)) setAim(null);
+    if (contents.some(o => o.type === 'brush')) {
+      setLoads(previous => {
+        const next = { ...previous };
+        for (const o of contents) if (o.type === 'brush') delete next[o.key];
+        return next;
+      });
+    }
+    p.invalidate?.();
+    return contents;
+  }
+  function tidy() {
+    const contents = clearBins();
+    const people = [p.pose, ...(p.tour?.residents ?? [])];
+    patch(tidyRoom(props, p.physics, hands, contents, people));
+    setAim(null);
+    p.invalidate?.();
+  }
+  function kitRecovery(entry) {
+    const changes = recoverKit(layout, entry);
+    return Object.keys(changes).length ? () => patch(changes) : null;
   }
   function patch(changes) {
     setLayout(previous => {
@@ -317,13 +358,13 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   }
   function restorePaintTools() {
     const changes = {};
-    for (const obj of objects) {
-      if (obj.type === 'brush') changes[obj.key] = null;
+    for (const obj of props) {
       if (obj.type === 'paint' && obj.kitId === paintKit.id) {
         p.physics.reset(obj.key, obj.home);
         changes[obj.key] = null;
       }
       if (obj.type === 'brushes') {
+        changes[obj.brushKey] = null;
         const pos = at(obj.key === 'brushes:0' ? island.paint - 0.7 : island.bench + 1.42, 0.835, 0.122);
         p.physics.reset(obj.key, pos);
         changes[obj.key] = null;
@@ -391,16 +432,42 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
     p.tour?.react(complete ? 'complete' : 'fit', target, pos);
     say(complete ? 'Model complete' : codes[from] + ' joined to ' + codes[to]);
   }
-  function photo() {
-    const canvas = p.capture();
-    canvas.toBlob(blob => {
-      if (!blob) return say('Could not save the photo');
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = 'Kito-workshop.png';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    });
+  function capturePhoto() {
+    const canvas = p.capture('tripod');
+    return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  }
+  function closePhoto() {
+    setPhotoOpen(false);
+    if (resumeLook.current && !document.pointerLockElement) p.toggleLock();
+  }
+  function answer(index) {
+    const next = dialogue.choose(index);
+    if (!next) {
+      p.tour?.endTalk();
+      if (resumeLook.current && !document.pointerLockElement) p.toggleLock();
+    }
+    setDialogue(next);
+  }
+  function sit(hit) {
+    if (standingPose || !hit?.stop) return;
+    // A guest may have claimed the cushion since the prompt appeared.
+    if (taken(hit.stop, p.tour?.residents)) return say('This seat is taken');
+    setStandingPose(p.pose);
+    p.pose = seatedView(hit.stop);
+    p.held.clear();
+    p.stick.set(0, 0);
+    p.mouse.set(0, 0);
+    setAim(null);
+    p.invalidate?.();
+  }
+  function stand() {
+    if (!standingPose) return;
+    // Return to the walkable spot we came from, keeping the current view.
+    p.pose = { ...standingPose, yaw: p.pose.yaw, pitch: p.pose.pitch };
+    setStandingPose(null);
+    p.mouse.set(0, 0);
+    setAim(null);
+    p.invalidate?.();
   }
   function use(hit) {
     const obj = hit?.object;
@@ -456,9 +523,13 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
     if (obj?.tool) return getBrush(obj);
     if (obj) return pickup(obj, hit.inside);
     switch (hit?.kind) {
+      case 'sit': return sit(hit);
+      case 'visitor':
+      case 'sleeper':
       case 'clerk':
-        if (p.tour) p.tour.greet(p.pose);
-        else say('Hi! Welcome to ' + shopName + '.');
+        if (!p.tour) return say('Hi! Welcome to ' + shopName + '.');
+        resumeLook.current = !!document.pointerLockElement;
+        setDialogue(p.tour.talk(hit.person, hit.kind === 'sleeper'));
         return;
       case 'machine': {
         const { key, pos } = dispense(hit.control, layout);
@@ -468,13 +539,17 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
         return;
       }
       case 'switch': return hit.control.area === 'shelf' ? setRack(hit.control.page) : setCabinet(hit.control.page);
-      case 'photo': return photo();
+      case 'photo':
+        resumeLook.current = !!document.pointerLockElement;
+        return setPhotoOpen(true);
       case 'laptop': return say('Aim at a button on the screen');
     }
   }
   function act(op, hit) {
     const obj = carried || hit?.object;
+    if (/^shop:(clerk:|counter:|reading$)/.test(obj?.key)) input.current.tour?.wakeClerk();
     switch (op) {
+      case 'stand': return stand();
       case 'throw': return release(carried, true);
       case 'laptop': return say('The laptop is between the cutting mat and the paint jars');
       case 'escape':
@@ -496,6 +571,7 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
         if (carried?.type === 'cutter' && hit?.slot) return say('Hold and drag down over the part');
         return use(hit);
       case 'special':
+        if (hit?.kind === 'sit') return sit(hit);
         if (obj?.type === 'model' && !carried) return open(obj.item, 'paint');
         if (!carried && obj?.tool) return pickup(obj);
         if (obj?.type === 'paintPack') return openPaintBox(obj);
@@ -527,12 +603,13 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
   return <div className="studio" data-seated={!!seat} data-locked={locked}>
     {!failed && <World {...{ item, objects, switches, aim, input, carried, other, seat, available, paintKit }}
       bins={seat === 'build' ? { trays, active: tray } : null} progress={stroke} page={page}
-      paused={busy} sensitivity={prefs.sensitivity} graphics={prefs} onAction={act} onTarget={setAim} onLock={setLocked}
+      paused={paused} speaker={dialogue?.person} sensitivity={prefs.sensitivity} graphics={prefs} onAction={act} onTarget={setAim} onLock={setLocked}
       onRest={saveRest} onStroke={setStroke} onStep={() => play('step')} onLand={() => play('land')} onError={() => setFailed(true)} />}
     {!building && <main className="field-hud" aria-label="Kito workshop">
       <div hidden className="visitor-bubble" role="status" ref={node => { p.bubble = node; }} />
       {!failed && <Laptop {...{ input, prefs, setPrefs, game, onImport, groups, onAdd, onUpdate, available }}
         expanded={laptopOpen} onExpand={setLaptopOpen}
+        onEmptyTrash={clearBins} onTidy={tidy} kitRecovery={kitRecovery}
         current={item} onReturnPaintBoxes={returnPaintBoxes} onRestorePaint={restorePaintTools} onGather={gather} onRecover={() => {
           p.physics.reset('cutter', cutterHome);
           patch({ cutter: cutterHome }); say('Cutter returned');
@@ -580,6 +657,7 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
           </>}
         </div>}
         <div className="field-bottom hud-text">
+          {standingPose && control('stand', 'Space', 'Stand up')}
           {carried && <>{control('throw', 'T', 'Throw')}{control('rotate', 'R', 'Turn')}{control('tilt', 'V', 'Tilt')}</>}
           {(carried || other) && control('swap', 'Q', 'Swap hands')}
           {other && carried && control('both', 'G', 'Drop both')}
@@ -588,6 +666,8 @@ export default function Workshop({ item, game, building, entryMode, collectionRo
         <Stick input={input} />
       </>}
     </main>}
+    {!building && photoOpen && <PhotoDialog capture={capturePhoto} filename="Kito-workshop.png" close={closePhoto} />}
+    {!building && dialogue && <Dialogue page={dialogue} onChoose={answer} />}
     {building && !admitted && !available(item) && <Panel title={caption(item)} close={onHome}>
       <p>Connect to open this kit. Download it from the laptop to play offline.</p></Panel>}
     {building && (admitted || available(item)) && <Suspense fallback={null}>

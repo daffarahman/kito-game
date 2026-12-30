@@ -1,13 +1,15 @@
 import {
-  Box3, BoxGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, Object3D, PlaneGeometry, Vector3,
+  Box3, BoxGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
+  LatheGeometry, MeshLambertMaterial, Object3D, PlaneGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bin, collection, cuttingMat, halfRoom, island, photo, screen } from './navigation.js';
-import { mat, print, samples, shade } from './surfaces.js';
+import { bin, collection, cuttingMat, halfRoom, island, laptopSolids, notebook, photo, register, registerSolids } from './navigation.js';
+import { mat, print, samples, shade, speckle, wornPaint } from './surfaces.js';
+import { fixtures } from './fixtures.js';
+import { tripod } from './tripod.js';
 import { workshopWalls } from './workshopWalls.js';
 import { buildShop } from './shop/interior.js';
-import { shop, storeBin } from './shop/layout.js';
+import { counter, storeBin } from './shop/layout.js';
 import { paintKits } from '../paintKits.js';
 
 const PI = Math.PI, flat = [-PI / 2, 0, 0], front = [PI / 2, 0, 0];
@@ -23,54 +25,79 @@ export function paintAt(ray, kit = paintKits[0]) {
   return kit.jars[index]?.color;
 }
 
-// Furniture geometry and Rapier colliders share an open top, walls and a raised floor.
-export function binParts({ x, z, radius, height }) {
-  const span = radius * 2;
-  const parts = [[x, 0.06, z, span, 0.12, span, '#232529']];
-  for (const s of [-1, 1]) {
-    const offset = s * (radius - 0.03);
-    parts.push(
-      [x, height / 2, z + offset, span, height, 0.06, '#414348'],
-      [x + offset, height / 2, z, 0.06, height, span - 0.12, '#414348'],
-      [x, height, z + offset, span + 0.07, 0.072, 0.13, '#86888a'],
-      [x + offset, height, z, 0.13, 0.072, span - 0.19, '#86888a'],
-    );
+// The open bins use a round base and thin sloping walls for collisions.
+const binSides = 12;
+export function binParts({ x, z, radius, height, wall, base }) {
+  const sides = binSides, bottom = radius * 0.8;
+  const parts = [{ position: [x, base / 2, z], radius: bottom, height: base }];
+  const slope = Math.atan2(radius - bottom, height);
+  const r = (bottom + radius - wall) / 2;
+  for (let i = 0; i < sides; i++) {
+    const yaw = i * 2 * Math.PI / sides;
+    parts.push({
+      position: [x + r * Math.sin(yaw), height / 2, z + r * Math.cos(yaw)],
+      rotation: [slope, yaw, 0, 'YXZ'],
+      width: 2 * radius * Math.tan(Math.PI / sides), height: height / Math.cos(slope), depth: wall,
+    });
   }
   return parts;
 }
 
 // One batch per finish. All the fixed meshes are boxes, planes or low-sided
 // cylinders. Print surface details such as drawers instead of modelling them.
-export function furnish([atlas, brick, stone, boards], art) {
+export function furnish([atlas, brick, stone, boards], art, models) {
   const room = new Group();
   // The physics world uses the very same dimensions and rotations as the meshes.
   const solids = room.userData.solids = [];
-  const { floor, wall, drawers, metal, laminate } = samples(atlas.image);
-  const shadow = shade();
+  const { floor, wall, metal, laminate } = samples(atlas.image);
+  const shadow = shade(), paint = wornPaint();
   const light = print(256, 88, (c, w, h) => {
     c.fillStyle = '#17191c';
     c.fillRect(0, 0, w, h);
-    c.fillStyle = white;
-    c.fillRect(6, 9, w - 12, h - 18);
+    c.fillStyle = '#424c48';
+    c.fillRect(4, 6, w - 8, h - 12);
+    c.fillStyle = '#dceadd'; c.fillRect(9, 10, w - 18, h - 20);
+    c.fillStyle = '#f1fbea'; c.fillRect(15, 19, w - 30, h - 38);
+    speckle(c, w, h, 24);
   });
   const batches = new Map();
   const transform = new Object3D();
   function put(geometry, position, rotation, color, map, lit = true, cast = true, physical = true) {
-    const { width, height, depth, radiusTop, radiusBottom } = geometry.parameters;
+    const { width, height, depth, radiusTop, radiusBottom } = geometry.parameters ?? {};
     if (physical && (depth || radiusTop)) solids.push({ position, rotation, width, height, depth, radius: Math.max(radiusTop, radiusBottom) });
     transform.position.set(...position);
     transform.rotation.set(...(rotation || [0, 0, 0]));
     transform.updateMatrix();
     geometry.applyMatrix4(transform.matrix);
     const rgb = new Color(color);
+    if (!map) {
+      map = paint;
+      // Preserve the grain size on long counters, thin rails and door frames.
+      if (depth) {
+        const { uv, normal } = geometry.attributes;
+        const p = geometry.attributes.position;
+        for (let i = 0; i < uv.count; i++) {
+          const side = Math.abs(normal.getX(i)) > 0.7;
+          const horizontal = Math.abs(normal.getY(i)) > 0.7;
+          uv.setXY(i, side ? p.getZ(i) : p.getX(i), horizontal ? p.getZ(i) : p.getY(i));
+        }
+      }
+      rgb.multiplyScalar(1.28);
+    } else if (!lit && map !== light && map !== shadow && !map.userData.lettering) {
+      // Enamel and paper catch indirect light, but only the fixtures glow.
+      rgb.multiplyScalar(0.48);
+    }
     const data = new Float32Array(geometry.attributes.position.count * 3);
     for (let i = 0; i < data.length; i += 3) rgb.toArray(data, i);
     geometry.setAttribute('color', new Float32BufferAttribute(data, 3));
-    const key = (map?.uuid || 'solid') + lit + cast;
+    const key = map.uuid + lit + cast;
     if (!batches.has(key)) {
       const Material = lit ? MeshLambertMaterial : MeshBasicMaterial;
-      const material = new Material({ map: map || null, vertexColors: true,
-        ...(lit && { flatShading: true }), ...(map === shadow && { transparent: true, depthWrite: false }) });
+      const material = new Material({ map, vertexColors: true,
+        ...(lit && { flatShading: true }),
+        ...(map.userData.cutout && { alphaTest: map.userData.cutout, side: DoubleSide }),
+        ...(map.userData.lettering && { alphaTest: 0.32, toneMapped: false }),
+        ...(map === shadow && { transparent: true, depthWrite: false }) });
       batches.set(key, { material, cast, pieces: [] });
     }
     batches.get(key).pieces.push(geometry);
@@ -101,16 +128,21 @@ export function furnish([atlas, brick, stone, boards], art) {
   }
 
   const span = 2 * halfRoom, height = 5.6;
-  // A single floor keeps the two-metre tiles aligned through the doorway.
-  const floorWidth = halfRoom + shop.right;
-  floor.repeat.set(floorWidth / 2, span / 2);
-  panel(floor, (shop.right - halfRoom) / 2, 0, 0, floorWidth, span, flat);
-  panel(wall, 0, height, 0, span, span, front);
-  workshopWalls(put, height, brick, stone, boards);
-  function trim(x, y, z, w, h, d, color, map) {
-    put(new BoxGeometry(w, h, d), [x, y, z], null, color, map, true, false, false);
+  // Align every slab to the same two-metre workshop grid at both thresholds.
+  function tiled(x, y, z, w, d) {
+    const { position, uv } = panel(floor, x, y, z, w, d, flat).attributes;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (position.getX(i) + halfRoom) / 2, (halfRoom - position.getZ(i)) / 2);
+    }
   }
-  buildShop({ panel, box, trim, contact, diffuser, cylinder, wall, metal }, art);
+  tiled(0, 0, 0, span, span);
+  tiled(14, 0, 1, 12, 14);
+  panel(wall, 0, height, 0, span, span, front);
+  const shopWall = workshopWalls(put, height, brick, stone, boards);
+  function trim(x, y, z, w, h, d, color, map, rotation) {
+    put(new BoxGeometry(w, h, d), [x, y, z], rotation, color, map, true, false, false);
+  }
+  buildShop({ panel, box, trim, contact, diffuser, cylinder, shopWall, metal, tiled, put }, art);
   // Slim suspended light bank above the island, with four ceiling panels.
   diffuser(0, 3.08, 0, 5.96, 1.83);
   for (const side of [-1, 1]) {
@@ -120,13 +152,7 @@ export function furnish([atlas, brick, stone, boards], art) {
     }
   }
 
-  // One worktop and two pedestals leave the middle of the island open.
-  box(0, island.top - 0.06, 0, island.width, 0.12, island.depth, white, laminate);
-  for (const x of [-2.34, 2.34]) {
-    box(x, 0.355, 0, 0.77, 0.71, 1.48, white, metal);
-    panel(drawers, x, 0.36, 0.742, 0.74, 0.68);
-    contact(x, 0, 0, 1.8, 2.4);
-  }
+  fixtures(models, put, solids, contact);
   contact(0, 0, 0, 7.8, 3.05);
   // A single solid gives the printed grid, placement rays and contacts the same top.
   printedBox(cuttingMat.position, cuttingMat.width, cuttingMat.height, cuttingMat.depth, mat(laminate), true);
@@ -140,21 +166,10 @@ export function furnish([atlas, brick, stone, boards], art) {
   put(new CylinderGeometry(0.07, 0.159, 0.18, 8), [lamp + 0.5, 1.51, -0.598], tilt, black);
   put(new CylinderGeometry(0.16, 0.16, 0.014, 8), [lamp + 0.55, 1.438, -0.561], tilt, '#fff2c0', null, false, false);
 
-  // Laptop for transferring saves and managing downloads.
-  const laptop = island.laptop;
-  box(laptop, 0.846, 0.184, 0.97, 0.03, 0.52, black);
-  panel(print(160, 80, (c, w, h) => {
-    c.fillStyle = '#414448'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#131416';
-    for (let y = 0; y < 5; y++) for (let x = 0; x < 13; x++) c.fillRect(3 + x * 12, 3 + y * 10, 10, 8);
-    c.fillRect(55, 56, 50, 22);
-  }), laptop, 0.863, 0.184, 0.926, 0.49, flat);
-  box(laptop, screen.y - 0.005, screen.z - 0.02, 0.97, 0.602, 0.034, black, null, [screen.tilt, 0, 0]);
-  panel(print(8, 8, (c, w, h) => {
-    c.fillStyle = '#242424';
-    c.fillRect(0, 0, w, h);
-  }), screen.x, screen.y, screen.z, screen.w, screen.h, [screen.tilt, 0, 0], false);
-  contact(laptop, 0.83, 0.184, 1.14, 0.81);
+  // The visible notebook is loaded separately by MacBook.jsx.
+  solids.push(...laptopSolids, ...registerSolids);
+  contact(register.x, counter.top, register.z, 0.7, 0.92);
+  contact(island.laptop, island.top, notebook.z, 1.14, 0.92);
 
   // The open paint box has a shallow insert and an upright lid.
   box(island.paint, 0.856, -0.43, 1.04, 0.052, 0.14, black);
@@ -162,10 +177,19 @@ export function furnish([atlas, brick, stone, boards], art) {
   box(island.paint, 0.86, -0.354, 1.06, 0.058, 0.014, '#d9cdb6');
   for (const s of [-1, 1]) box(island.paint + s * 0.524, 0.86, -0.436, 0.012, 0.058, 0.19, '#d9cdb6');
 
-  // An open bin is just furniture. Its sides and bottom catch ordinary physics bodies.
-  for (const container of [bin, storeBin]) {
-    contact(container.x, 0, container.z, 1.9, 1.9);
-    for (const part of binParts(container)) box(...part);
+  // Revolve the wall, dark lining and rolled lip into the existing paint batch.
+  for (const spec of [bin, storeBin]) {
+    const { x, z, radius: r, height: h, wall, base } = spec;
+    const bottom = r * 0.8;
+    const band = (color, ...profile) => {
+      const points = profile.map(([radius, y]) => new Vector2(radius, y));
+      put(new LatheGeometry(points, binSides, PI / binSides), [x, 0, z], null, color, null, true, true, false);
+    };
+    band('#546461', [bottom, 0], [bottom, base], [r, h - 0.07]);
+    band('#1f292b', [r - wall, h], [bottom - wall, base], [0, base]);
+    band('#a5b4ad', [r, h - 0.07], [r + 0.016, h - 0.06], [r + 0.016, h - 0.01], [r, h], [r - wall, h]);
+    contact(x, 0, z, 1.9, 1.9);
+    solids.push(...binParts(spec));
   }
 
   // The kit rack and six lit bays share a single cabinet in the rear right.
@@ -215,14 +239,15 @@ export function furnish([atlas, brick, stone, boards], art) {
     put(new CylinderGeometry(0.54, 0.2, 0.4, 8), [x, 2.09, pz + 0.5], tilt, black);
     put(new CylinderGeometry(0.49, 0.49, 0.012, 8), [x - dir * 0.14, 2.09, pz + 0.65], tilt, white, null, false, false);
   }
-  box(px, 1.24, pz + 1.11, 0.36, 0.24, 0.19, black);
-  cylinder(px, 1.24, pz + 0.95, 0.11, 0.2, '#16181b', front);
+  const pitch = [tripod.pitch, 0, 0];
+  box(...tripod.body, 0.36, 0.24, 0.19, black, null, pitch);
+  cylinder(...tripod.barrel, 0.11, tripod.barrelLength, '#16181b', [PI / 2 + tripod.pitch, 0, 0]);
   panel(print(96, 60, (c, w, h) => {
     c.fillStyle = '#505e61'; c.fillRect(0, 0, w, h);
     c.strokeStyle = '#ecebdc'; c.strokeRect(14, 10, 68, 40);
-    c.strokeRect(40, 25, 16, 10);
+    speckle(c, w, h, 19);
     c.fillStyle = '#f44128'; c.fillRect(83, 5, 6, 6);
-  }), px, 1.24, pz + 1.208, 0.25, 0.16, null, false);
+  }), ...tripod.screen, 0.25, 0.16, pitch, false);
   for (const side of [-1, 1]) box(px + side * 0.18, 0.57, pz + 1.11, 0.04, 1.2, 0.04, black, null, [0, 0, side * 0.295]);
   box(px, 0.57, pz + 0.93, 0.04, 1.2, 0.04, black, null, [0.295, 0, 0]);
 

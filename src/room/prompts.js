@@ -34,10 +34,8 @@ export function dockPrompt(bounds, size, w, h, gap, preferBelow = false) {
   return { left, top: y > size.height / 2 ? 8 : size.height - h - 8, side: 'edge' };
 }
 
-export function placePrompt(el, size, camera, pos, dimensions, slot, preferBelow, bubble) {
-  const bounds = slot
-    ? screenBounds(camera, size, offset(pos, slot.x, 0.03, slot.z), [slot.w, 0.018, slot.d])
-    : screenBounds(camera, size, pos, dimensions);
+export function placePrompt(el, size, camera, pos, dimensions, preferBelow, bubble) {
+  const bounds = screenBounds(camera, size, pos, dimensions);
   const reading = el.dataset.reading === 'true';
   const width = el.offsetWidth;
   const height = el.offsetHeight, gap = reading ? 12 : 25;

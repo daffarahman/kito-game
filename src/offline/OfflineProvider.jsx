@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useUpdates } from './useUpdates.js';
+import './offline.css';
 
 const Offline = createContext(null);
 export const useOffline = () => useContext(Offline);
@@ -34,6 +36,7 @@ export default function OfflineProvider({ children }) {
     }
   }, []);
 
+  const update = useUpdates(supported, refresh, setFailed);
   useEffect(() => {
     const update = () => { setOnline(navigator.onLine); refresh(); };
     const onPrompt = (event) => { event.preventDefault(); setPrompt(event); };
@@ -43,22 +46,13 @@ export default function OfflineProvider({ children }) {
     window.addEventListener('focus', update);
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
-    if (supported) {
-      navigator.serviceWorker.addEventListener('controllerchange', refresh);
-      refresh();
-      navigator.serviceWorker.register('/sw.js').then(({ installing }) => {
-        installing?.addEventListener('statechange', () => {
-          if (installing.state === 'redundant' && !navigator.serviceWorker.controller) setFailed(true);
-        });
-      }).catch(() => { if (!navigator.serviceWorker.controller) setFailed(true); });
-    }
+    refresh();
     return () => {
       window.removeEventListener('online', update);
       window.removeEventListener('offline', update);
       window.removeEventListener('focus', update);
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
-      if (supported) navigator.serviceWorker.removeEventListener('controllerchange', refresh);
     };
   }, [refresh]);
 
@@ -92,7 +86,16 @@ export default function OfflineProvider({ children }) {
   else if (!catalog) status = 'Preparing Kito for offline play…';
 
   return <Offline.Provider value={{
-    online, saved, pending, toggle, error, status, catalog, installed,
+    online, saved, pending, toggle, error, status, catalog, installed, update,
     install: prompt && (async () => { setPrompt(null); await prompt.prompt(); }),
-  }}>{children}</Offline.Provider>;
+  }}>
+    {children}
+    {update.show && <aside className="update-notice" aria-label="Kito update">
+      <div role="status"><strong>Update available</strong>
+        <span>{update.message || (pending ? 'Finishing your download…' : 'Restart Kito to play the latest version.')}</span>
+      </div>
+      <button onClick={update.later} disabled={update.applying}>Later</button>
+      <button onClick={update.apply} disabled={!!pending || update.applying}>{update.applying ? 'Updating…' : 'Update now'}</button>
+    </aside>}
+  </Offline.Provider>;
 }

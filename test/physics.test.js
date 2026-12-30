@@ -50,6 +50,22 @@ test('throwing transfers momentum to a different body, spins and settles on the 
   assert.ok(sim.changes().b);
 });
 
+test('retracting the held cutter clears a loose part, then dropping it restores contact', t => {
+  const sim = createPhysics();
+  t.after(() => sim.dispose());
+  const tool = { key: 'cutter', type: 'cutter', size: [0.15, 0.035, 0.31], pos: at(0, 0.01, -0.3) };
+  const piece = { key: 'part', type: 'part', size: [0.09, 0.025, 0.07], pos: at(0, 0.003, 0) };
+  sim.sync([piece, tool], [tool.key]);
+  const targets = new Map([[tool.key, at(0, 0.01, 0.32)]]);
+  for (let i = 0; i < 90; i++) sim.step(dt, targets);
+  assert.ok(Math.abs(sim.pose(piece).z) < 0.003);
+  assert.ok(sim.pose(tool).z > 0.3);
+  sim.reset(tool.key, at(0, 0.09, 0.08));
+  sim.release(tool.key, null);
+  simulate(sim, 1);
+  assert.ok(sim.pose(tool).y > 0.01 || Math.abs(sim.pose(piece).z) > 0.003);
+});
+
 test('a stack settles onto furniture and lifting its support wakes the other body', t => {
   const sim = createPhysics([{ width: 3, height: 0.12, depth: 2, position: [0, 0.77, 0] }]);
   t.after(() => sim.dispose());
@@ -175,6 +191,19 @@ test('a single box exposes the manual, then a sprue, then only loose or fitted c
   const next = room({ ...entry, kit: { ...kit, fitted: ['a'] } });
   assert.equal(next.filter(obj => obj.type === 'part').length, 1);
   assert.ok(canJoin(next.find(obj => obj.type === 'part'), next.find(obj => obj.type === 'model')));
+});
+
+test('discarded contents stay out of the open box even when it spills', () => {
+  const home = at(0, 0, 0);
+  const layout = { 'sample:box': home, 'sample:lid': null, 'sample:manual': null, 'sample:sprue:A': null,
+    'brush:0': null };
+  const room = objectsInRoom([entry], [], [], layout, entry);
+  const box = room.find(o => o.type === 'box');
+  assert.ok(box.open);
+  assert.equal(box.inside, undefined);
+  assert.deepEqual(unpackRemaining(entry, home, layout), {});
+  assert.equal(room.find(o => o.key === 'brushes:0').tool, null);
+  assert.equal(room.find(o => o.key === 'brushes:1').tool, 'brush:1');
 });
 
 const branch = { ...model, partIds: ['a', 'b', 'c', 'd'],
