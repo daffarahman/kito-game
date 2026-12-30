@@ -31,7 +31,9 @@ export default defineConfig({
     name: 'kito-preload',
     apply: 'build',
     transformIndexHtml(_, { bundle }) {
-      return Object.keys(bundle).filter(name => /\.(wasm|woff2)$/.test(name)).map(name => ({
+      // Rollup may emit assets in a different order. Keep identical builds
+      // from generating spurious service worker updates.
+      return Object.keys(bundle).filter(name => /\.(wasm|woff2)$/.test(name)).sort().map(name => ({
         tag: 'link', attrs: { rel: 'preload', href: '/' + name, crossorigin: '',
           as: name.endsWith('.wasm') ? 'fetch' : 'font' },
       }));

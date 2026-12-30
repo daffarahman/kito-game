@@ -113,7 +113,7 @@ Kito runs on [Cloudflare Workers Static Assets](https://developers.cloudflare.co
 
 Sign in with `pnpm exec wrangler login` using the account that manages the domain. Run `pnpm run deploy` to check, build and publish a release. GitHub Actions runs checks only. Use `pnpm build` followed by `pnpm exec wrangler dev` to test routing and headers locally.
 
-The [cache headers](public/_headers) allow long-lived caching of hashed assets and require revalidation of `sw.js`, the manifest and `index.html`. Keep the built files byte-for-byte intact because installation verifies their hashes. Direct visits to game routes, including `/build` and `/my-collections/:id`, must serve the app.
+The [cache headers](public/_headers) allow long-lived caching of hashed assets and require revalidation of `sw.js`, the manifest and `index.html`. Keep `no-transform` on `/index.html` so [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/get-started/) leaves the service worker’s integrity-checked HTML intact. Direct visits to game routes, including `/build` and `/my-collections/:id`, must serve the app.
 
 The service worker caches the game, physics engine, shared models, artwork and lazy workbench code. It checks for updates on launch, on reconnect, when returning to the app and every ten minutes while visible. A new version waits for approval or for all windows to close. Unchanged kit downloads survive updates. A revised kit needs a new download.
 
