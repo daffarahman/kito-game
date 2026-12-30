@@ -1,14 +1,20 @@
+import { join } from 'node:path';
 import sharp from 'sharp';
 
-// Keep the tab, iOS Home Screen and installed app on the same artwork.
-const source = 'public/kito-favicon-turquoise.png';
+const folder = process.argv[2];
 const png = { adaptiveFiltering: true, compressionLevel: 9 };
-for (const size of [180, 192, 512]) {
-  await sharp(source).resize(size, size).png(png).toFile(`public/kito-turquoise-${size}.png`);
-}
+const icon = size => `public/kito-04-turquoise-${size}.png`;
 
-// The badge in the bottom right needs extra space inside circular masks.
-const inset = 80;
-await sharp(source).resize(512 - inset * 2)
-  .extend({ top: inset, right: inset, bottom: inset, left: inset, background: '#101b27' })
-  .png(png).toFile('public/kito-turquoise-maskable.png');
+// Import the original game captures without changing their pixels. The round
+// layout has its own badge position for platforms that mask launcher icons.
+if (folder) {
+  const originals = {
+    512: 'Icons-512/Kito-04-Turquoise.png',
+    192: 'Launcher/04-Turquoise/mipmap-xxxhdpi/ic_launcher.png',
+    maskable: 'Round-layout-512/Kito-04-Turquoise.png',
+  };
+  for (const [size, file] of Object.entries(originals)) {
+    await sharp(join(folder, file)).png(png).toFile(icon(size));
+  }
+}
+await sharp(icon(512)).resize(180, 180).png(png).toFile(icon(180));

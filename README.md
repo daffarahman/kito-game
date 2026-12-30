@@ -120,7 +120,7 @@ The service worker caches the game, physics engine, shared models, artwork and l
 
 ## Preparing assets
 
-The browser tab and installed app share [the turquoise biplane favicon](public/kito-favicon-turquoise.png). After replacing it, run `pnpm prepare-icons` and commit the generated Home Screen and PWA icons.
+The favicon and installed app use the **04 Turquoise** in-game capture. The original [square](public/kito-04-turquoise-512.png), [round layout](public/kito-04-turquoise-maskable.png) and [Android launcher](public/kito-04-turquoise-192.png) exports are stored as lossless PNGs. Run `pnpm prepare-icons` to rebuild the Apple Home Screen icon from the square export. Supply the extracted `Kito-Sopwith-PSX` directory as an argument to refresh all three exports first.
 
 Each kit in `models/<slug>/` has a `source.glb`, a kit-specific `prepare.mjs`, the generated `kit.glb`, a `cover.webp`, a `trays.webp` sheet and its part definitions in `parts.js`. Keep the slug and mesh names stable. Existing saves and download URLs use them. Source GLBs retain the geometry, node order and attribution needed for conversion. The Nissan Z also needs its lettering mask and the Bf 109 needs its bind pose. Source GLBs stay out of the production build.
 
