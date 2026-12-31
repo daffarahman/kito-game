@@ -4,7 +4,7 @@ import { binParts } from '../src/room/furniture.js';
 import { bin, spawn } from '../src/room/navigation.js';
 import { createPhysics, physicsReady } from '../src/room/physics.js';
 import { at, emptyTrash, readLayout, recoverKit } from '../src/room/sandbox.js';
-import { door, storeBin } from '../src/room/shop/layout.js';
+import { door, machines, storeBin } from '../src/room/shop/layout.js';
 import { snackKey, snackSize, stock } from '../src/room/shop/stock.js';
 import { createTour, interests } from '../src/room/visitors/tour.js';
 import { clear } from '../src/room/visitors/routes.js';
@@ -40,7 +40,7 @@ test('trash uses current positions in both bins and skips hands, visitors and ne
   const outside = cup('floor', bin, 0.7), over = cup('air', storeBin, 0, 1.15);
   const visitor = cup('visitor', storeBin, 0.25);
   const held = cup('hand', bin, -0.3);
-  const tipped = cup('tipped', bin, 0.25, 1.08);
+  const tipped = cup('tipped', bin, 0.25, bin.height + 0.04);
   tipped.pos.q = [1, 0, 0, 0]; // Bottom above the rim but centre inside.
   const all = [a, b, outside, over, held, visitor, tipped];
   physics.sync(all, [held.key]);
@@ -64,7 +64,7 @@ test('emptying bins frees disposable keys and keeps deleted props off the map af
     else delete globalThis.localStorage;
   });
   const saved = readLayout();
-  assert.deepEqual(saved, { 'shop:bar:4': null, 'kit:box': null, 'kit:part:a': null, 'kit:manual': null, cutter: layout.cutter });
+  assert.deepEqual(saved, { 'kit:box': null, 'kit:part:a': null, 'kit:manual': null, cutter: layout.cutter });
   assert.equal(snackKey(1, saved, true), 'shop:empty:1:1');
   assert.equal(snackKey(2, saved), 'shop:snack:2:1');
   const kit = { id: 'kit', kit: { fitted: [], cut: ['a'] } };
@@ -77,7 +77,8 @@ test('shoppers visit the dispensers, lift their own food and drinks and walk to 
   const broughtInside = new Set(), seated = new Set();
   const tour = createTour(() => 0.42, { tossSnack: product => tossed.add(product) });
   const room = interests([{ shop: true, pos: { x: 12, y: 1, z: 5 } }]);
-  for (let i = 0; i < 2700; i++) {
+  // Allow for different routes around the two independent desks.
+  for (let i = 0; i < 105 * 30; i++) {
     tour.step(1 / 30, spawn, room);
     for (const p of tour.people) {
       if (p.stop?.order !== undefined && p.handleAt) ordered.add(p.stop.order);
@@ -99,7 +100,7 @@ test('shoppers visit the dispensers, lift their own food and drinks and walk to 
 });
 
 test('a thrown cup or can clears the rim and stays available as a loose empty container', t => {
-  for (const product of [0, 1, 2, 3]) {
+  for (const { product } of machines) {
     const physics = createPhysics(solids(storeBin));
     t.after(() => physics.dispose());
     const p = { x: storeBin.x, z: storeBin.z - 1.4, yaw: 0, height: 1.7,

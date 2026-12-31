@@ -5,8 +5,9 @@ import { defineConfig } from 'vite';
 import wasm from 'vite-plugin-wasm';
 
 export default defineConfig({
+  esbuild: { jsx: 'automatic' },
   // Browser test profiles contain locked files on Windows.
-  server: { watch: { ignored: ['**/.taste-skill/**'] } },
+  server: { watch: { ignored: ['**/.taste-skill/**', '**/media/**'] } },
   build: {
     rollupOptions: {
       output: {
@@ -45,7 +46,7 @@ export default defineConfig({
       // Include lazy chunks and public assets with stable URLs.
       const shell = {};
       const kits = {};
-      const icons = readdirSync('public').filter((file) => /^kito-.+\.png$/.test(file));
+      const icons = readdirSync('public/icons').filter(file => file.endsWith('.png')).map(file => 'icons/' + file);
       const files = [...Object.keys(bundle), 'manifest.webmanifest', ...icons].sort();
       for (const file of files) {
         if (file.endsWith('.map')) continue;

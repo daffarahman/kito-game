@@ -12,16 +12,16 @@ export default function PaintStation({ kit, brush, onBrush, onPaints }) {
   }
   return <aside className="paint-station" aria-label="Paint station">
     {onPaints ? <button onClick={onPaints} aria-label="Next owned paint set"><PackageOpen size={22} />{kit.name} ›</button>
-      : <span>{kit.name} · More in aisle 06</span>}
+      : <span>{kit.name}, buy more at checkout</span>}
     <button aria-pressed={!!brush} onClick={() => onBrush(brush ? null : {})}>
       <Paintbrush size={24} color={loaded || 'currentColor'} />{brush ? 'Put brush down' : 'Take brush'}
     </button>
-    <span role="status">{loaded ? brush.name + ' · Tap a part' : brush ? 'Dip the brush in a jar' : 'Take the brush to paint'}</span>
+    <span role="status">{loaded ? brush.name + ', tap a part' : brush ? 'Dip the brush in a jar' : 'Take the brush to paint'}</span>
     <div className="open-jars">{kit.jars.map(jar => <button key={jar.color} disabled={!brush}
       aria-pressed={loaded === jar.color} aria-label={'Dip in ' + jar.name} title={jar.name}
       onClick={() => onBrush(jar)}><i className="ink-jar" style={{ '--ink-color': jar.color }} /></button>)}</div>
     {loaded && <details>
-      <summary>Finish · {FINISHES[brush.finish].label}</summary>
+      <summary>Finish  {FINISHES[brush.finish].label}</summary>
       <select aria-label="Finish" value={brush.finish} onChange={event => finish(event.target.value)}>
         {Object.entries(FINISHES).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
       </select>

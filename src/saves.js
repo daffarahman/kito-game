@@ -6,6 +6,9 @@ import { EMPTY_KIT, mergeColors, normalizeKit, normalizePaints, normalizePlace, 
 import { samePaint } from './workbench/finishes.js';
 import { paintInventory, paintKey, readPaintInventory } from './paintKits.js';
 
+import { pieceId, placementIssue } from './room/placement.js';
+import { careerKey, furniture, legacyCareer, loadCareer, stored, upgradeRoom, validCareer } from './economy.js';
+
 // Compare against the normalized structure without depending on JSON key order.
 function same(a, b) {
   if (a === b) return true;
@@ -27,11 +30,11 @@ function snapshot(collection) {
   return builds;
 }
 
-export function createSave({ collection, selectedId, order, savedColors, savedPaints, paints = readPaintInventory() }) {
-  const ids = new Set(collection.map((item) => item.id));
+export function createSave({ collection, archive = collection, career, selectedId, order, savedColors, savedPaints, paints = readPaintInventory() }) {
+  const ids = new Set(archive.map((item) => item.id));
   return {
     format: 'kito', version: 1, savedAt: Date.now(), selectedId,
-    builds: snapshot(collection), order: [...new Set(order.filter((id) => ids.has(id)))],
+    career, builds: snapshot(archive), order: [...new Set(order.filter((id) => ids.has(id)))],
     colors: mergeColors(savedColors), paints: normalizePaints(savedPaints),
     paintKits: paints.owned, openKit: paints.active,
   };
@@ -67,6 +70,11 @@ export function parseSave(text, models) {
     const kits = paintInventory(file.paintKits, file.openKit);
     check(same(kits.owned, file.paintKits) && kits.active === file.openKit);
   }
+  const c = upgradeRoom(file.career);
+  if (c !== undefined) {
+    check(validCareer(c, models, ids) && same(c.colors, file.paintKits) && c.active === file.openKit);
+    file.career = c;
+  }
   return file;
 }
 
@@ -101,6 +109,7 @@ function writeAll(entries) {
 export function importSave({ file, local, changes, conflicts }, models, keepBoth = true) {
   const collection = readCollection(models);
   if (!same(local, snapshot(collection))) throw new Error('Your builds changed. Open the file again to review them.');
+  const here = loadCareer(models, collection);
   const writes = [];
   const remap = new Map();
   for (const build of changes) {
@@ -129,6 +138,35 @@ export function importSave({ file, local, changes, conflicts }, models, keepBoth
     const kits = paintInventory([...readPaintInventory().owned, ...file.paintKits], file.openKit);
     writes.push([paintKey, JSON.stringify(kits)]);
   }
+  const incoming = file.career ?? legacyCareer(models, paintInventory(file.paintKits, file.openKit));
+  const union = (a, b) => [...new Set([...a, ...b])];
+  const mapId = id => remap.get(id) ?? id;
+  const colorsOwned = paintInventory([...here.colors, ...incoming.colors], incoming.active);
+  // A fresh device has no local arrangement to merge. Import sold starter
+  // furniture as sold, without granting another free desk or bin.
+  const owned = [...(here.intro ? incoming.owned : here.owned)];
+  for (const f of furniture) {
+    const extra = incoming.owned.filter(id => id === f.id).length - owned.filter(id => id === f.id).length;
+    for (let i = 0; i < extra; i++) owned.push(f.id);
+  }
+  const career = { ...incoming, cash: Math.max(here.cash, incoming.cash), owned,
+    kits: union(here.kits, incoming.kits), colors: colorsOwned.owned, active: colorsOwned.active,
+    photos: union(here.photos, incoming.photos.map(mapId)), sold: union(here.sold, incoming.sold.map(mapId)),
+    room: { ...(here.intro ? incoming.room : here.room) }, orders: Math.max(here.orders, incoming.orders),
+    vacancies: union(here.vacancies ?? [], incoming.vacancies ?? []),
+    job: here.job ?? incoming.job, contract: here.contract ?? (incoming.contract &&
+      { ...incoming.contract, id: mapId(incoming.contract.id) }) };
+  if (here.spares || incoming.spares) career.spares = union(here.spares ?? [], incoming.spares ?? []);
+  // A chair could occupy different spots in two snapshots. Keep the local placement.
+  for (const [slot, entry] of Object.entries(incoming.room)) {
+    if (career.room[slot] || stored(career, pieceId(entry)) < 1) continue;
+    if (!placementIssue(career.room, slot, entry)) career.room[slot] = entry;
+  }
+  career.delivery = [here.delivery, incoming.delivery].find(id => id && stored(career, id) > 0) ?? null;
+  if (career.contract && career.sold.includes(career.contract.id)) career.contract = null;
+  // A pending pickup reserves this copy even if it sold on the other device.
+  if (career.job?.item) career.vacancies = career.vacancies.filter(key => key !== career.job.item);
+  writes.push([careerKey, JSON.stringify(career)]);
   writes.push([orderKey, JSON.stringify([...order])], [SAVED_COLORS_KEY, JSON.stringify(colors)],
     [SAVED_PAINTS_KEY, JSON.stringify(paints)], [selectionKey, selected.split('.')[0]], [copyKey, selected]);
   writeAll(writes);

@@ -17,13 +17,16 @@
     "prepare-icons": "node scripts/prepare-icons.mjs",
     "prepare-kit": "node scripts/models/prepare.mjs",
     "prepare-room": "node scripts/models/room.mjs",
+    "pack:itch": "git -c core.autocrlf=false archive --format=zip -0 --prefix=kito-itch/ --output=media/kito-itch.zip HEAD:media/itch",
     "check": "pnpm test && pnpm build && node scripts/check-build.mjs",
     "deploy": "pnpm check && wrangler deploy"
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.19.3",
+    "@fontsource-variable/fredoka": "6.0.0",
     "@fontsource/barlow-semi-condensed": "6.0.1",
     "@fontsource/jersey-10": "5.2.7",
+    "@fontsource/newsreader": "6.0.2",
     "@react-three/fiber": "^9.4.0",
     "lucide-react": "^0.468.0",
     "meshoptimizer": "1.3.0",

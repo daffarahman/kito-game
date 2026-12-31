@@ -1,7 +1,8 @@
 import React, { use, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Euler, MathUtils, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
-import { findTarget, seats, shelfPlacement, spawn, walk } from './navigation.js';
+import { jobAction, jobVerbs } from './shop/jobs.js';
+import { furnitureAim, itemSlots, island, positionAt, roomBins, yawAt, roomObstacles, findTarget, seats, shelfPlacement, spawn, walk } from './navigation.js';
 import { at, offset, targetAt, tiltedPose, tiltedSize } from './sandbox.js';
 import { approachFit, nearestFit } from './fitting.js';
 import { frameBudget, renderDpr } from '../render/quality.js';
@@ -12,23 +13,26 @@ import { visitorHeight } from './visitors/seating.js';
 import { tripodCamera } from './tripod.js';
 import { createPhysics, physicsReady } from './physics.js';
 import { placePrompt } from './prompts.js';
-import { projectLaptop } from './Laptop.jsx';
+import { showMission } from './mission.js';
+import { projectLaptop } from './LaptopScreen.jsx';
 import { clearBrushAim, createHands, cutterPose, needsSupport } from './hands.js';
 
 const clampPitch = n => MathUtils.clamp(n, -1.49, 1.28);
 const keys = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-const actions = { KeyE: 'use', KeyX: 'special', KeyQ: 'swap', KeyG: 'both', KeyT: 'throw',
-  KeyR: 'rotate', KeyV: 'tilt', Escape: 'escape', KeyM: 'laptop', KeyZ: 'prev', KeyC: 'next' };
+const actions = { KeyH: 'listen', KeyM: 'arrange', KeyE: 'use', KeyX: 'special', KeyQ: 'swap', KeyG: 'both', KeyT: 'throw',
+  KeyR: 'rotate', KeyV: 'tilt', Escape: 'escape', KeyZ: 'prev', KeyC: 'next' };
 const isCutter = o => o?.type === 'cutter';
 
 function sameHit(a, b) {
+  if (a?.kind === 'placement') return b?.kind === a.kind && b.issue === a.issue;
+  if (a?.furniture) return b?.furniture === a.furniture && b.kind === a.kind && a.control === b.control;
   if (a?.fit || b?.fit) return a?.fit?.site === b?.fit?.site &&
     a.fit.ready === b.fit.ready && a.fit.aligned === b.fit.aligned && a.object === b.object;
   return a === b || (a?.object && a.object === b?.object && a.slot === b.slot && a.inside === b.inside);
 }
 
-export default function Player({ input, preview, holder, zones, objects, onTarget, onAction, onLock, speaker,
-  seat, paused, sensitivity, carried, other, onStep, onLand, onStroke, onRest, solids, setDpr, graphics, touch }) {
+export default function Player({ input, preview, holder, zones, objects, placed, moving: placement, selecting, ghost, job, guide, onTarget, onAction, onLock, speaker,
+  seat, paused, sensitivity, carried, other, onStep, onStroke, onRest, solids, setDpr, graphics, touch }) {
   const { camera, gl, scene, invalidate, size } = useThree();
   const draw = useWorkshopRenderer(graphics, setDpr);
   const ray = useMemo(() => new Raycaster(), []);
@@ -37,8 +41,15 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
   const current = useRef(null);
   const target = useRef(null);
   const travel = useRef(0);
+  const previewing = useRef(false);
   use(physicsReady);
-  const physics = useMemo(() => createPhysics(solids), [solids]);
+  const blocks = useMemo(() => {
+    if (!placement) return roomObstacles(placed);
+    const layout = { ...placed };
+    delete layout[placement.slot];
+    return roomObstacles(layout);
+  }, [placed, placement?.slot]);
+  const physics = useMemo(() => createPhysics(solids, roomBins(placed)), [solids, placed]);
   const hands = useMemo(createHands, []);
   useLayoutEffect(() => () => hands.dispose(), [hands]);
   const wasMoving = useRef(true);
@@ -66,7 +77,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
   }, [physics, objects, carried, other, p]);
 
   useLayoutEffect(() => {
-    current.current = { seat, paused, sensitivity, onAction, onLock, carried, other, zones, objects, onStroke, onRest, touch };
+    current.current = { seat, paused, placement, selecting, sensitivity, onAction, onLock, carried, other, zones, objects, onStroke, onRest, touch };
     if (touch) p.mouse.set(0, 0);
     if (paused || seat) {
       p.held.clear();
@@ -78,8 +89,10 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
 
   useLayoutEffect(() => {
     const canvas = gl.domElement;
+    const screen = p.screen;
     let drag;
     let hovered;
+    let cancelTap = false;
     const locked = () => document.pointerLockElement === canvas;
     const active = () => !current.current.paused && !current.current.seat;
     function reset() {
@@ -115,27 +128,48 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       p.mouse.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
       // The room is rendered on demand. Moving over the same surface with
       // empty hands only changes the aim ray, not a pixel of the scene.
-      if (hover && !current.current.carried && !animating.current && sameHit(target.current, pick())) return;
+      if (hover && !current.current.placement && !current.current.carried && !animating.current && sameHit(target.current, pick())) return;
       invalidate();
     }
     function laptopTarget() {
       const el = document.elementFromPoint(innerWidth * (p.mouse.x + 1) / 2, innerHeight * (1 - p.mouse.y) / 2);
       return p.screen?.contains(el) ? el : null;
     }
+    const tasks = Object.fromEntries(Object.entries(jobVerbs).map(([id, action]) =>
+      [id, { kind: 'job', control: { action } }]));
     function pick() {
       const state = current.current;
       ray.setFromCamera(p.mouse, camera);
-      const hit = physics.cast(ray.ray);
+      if (state.placement) return furnitureAim(ray.ray, placed, state.placement);
+      if (!state.carried && !state.selecting && hovered?.isConnected && !hovered.disabled && !screen?.hidden)
+        return { kind: 'laptop', furniture: 'laptop', control: hovered };
+      const hit = physics.cast(ray.ray, 24, state.selecting);
+      const furniture = (state.selecting || !state.carried) && hit?.distance < 5.8 && hit.furniture;
+      if (state.selecting) return furniture ? { kind: 'furniture', furniture } : null;
+      if (job && state.carried) {
+        const visitor = job.kind === 'coffee' && p.tour?.target(ray.ray, hit?.distance);
+        if (visitor && jobAction(job, state.carried, visitor, p.pose)) return visitor;
+        const task = jobAction(job, state.carried, null, p.pose);
+        if (task) return tasks[task];
+      }
       if (!state.carried && p.tour) {
         const visitor = p.tour.target(ray.ray, hit?.distance);
         if (visitor) return visitor;
         if (hit?.object && hit.distance > 4.5 && p.tour.obscures(ray.ray, hit.distance)) return null;
       }
       if (hit?.object?.shop && hit.distance > 3.65) return null;
-      const spot = seatTarget(hit, p.pose, p.tour?.residents);
-      if (spot) return spot;
+      const spot = seatTarget(hit, p.pose, p.tour?.residents, placed);
+      if (spot) return furniture ? { ...spot, furniture } : spot;
       const target = hit?.object ? targetAt(hit) : findTarget(ray.ray, state.zones, hit?.distance, p.tour?.cashierAsleep);
-      if (state.touch && target?.kind === 'laptop' && !state.carried && p.screen?.hidden) return null;
+      if (p.tour?.cashierAway && (target?.kind === 'clerk' || target?.kind === 'sleeper')) return null;
+      if (furniture) {
+        if (furniture === 'laptop' && !p.screen?.hidden) return { kind: 'laptop', furniture };
+        if (furniture === 'paint' && target?.kind === 'paintBox') return { ...target, furniture };
+        if (target?.kind === 'switch' || (target?.station === furniture && target.kind !== 'bench'))
+          return { ...target, furniture };
+        return { kind: 'furniture', furniture };
+      }
+      if (target?.kind === 'laptop' && !state.carried && p.screen?.hidden) return null;
       const fit = nearestFit(p.sites, ray.ray, hit, physics.pose, p.shapes.get(state.carried?.key)?.size);
       return fit ? { ...target, fit } : target;
     }
@@ -150,8 +184,8 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       const dimensions = p.shapes.get(obj.key)?.size ?? obj.size;
       const turned = tiltedSize(dimensions, pitch);
       const hit = physics.cast(sight, 4.6);
-      const shelf = obj.type === 'model' && hit && !hit.object
-        ? shelfPlacement(hit.point, yaw, turned) : null;
+      const shelf = itemSlots.display.includes(hit?.furniture) && obj.type === 'model' && !hit.object
+        ? shelfPlacement(hit.point, yaw, turned, placed[hit.furniture]) : null;
       const goal = shelf ?? (hit && hit.normal.y > 0.4 ? at(hit.point.x, hit.point.y, hit.point.z, yaw) : null);
       const reach = second ? (bulky ? 1.15 : 0.85) : p.reach;
       const distance = Math.min(hit ? Math.max(0.38, hit.distance - 0.12) : 4, reach);
@@ -194,9 +228,9 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
         depthScale: turned[2] / dimensions[2], direction: sight.direction.clone() };
     }
     function action(op, hit = pick()) {
-      if (op === 'use' && !current.current.touch) {
+      if (op === 'use' && !current.current.placement && !current.current.selecting) {
         const control = laptopTarget()?.closest('button, input, a, select, label');
-        if (control) { control.click(); return; }
+        if (control && (!current.current.touch || control === hit?.control)) { control.click(); return; }
       }
       current.current.onAction(op, hit);
       invalidate();
@@ -336,6 +370,26 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       invalidate();
     }
     function context(e) { e.preventDefault(); }
+    // Keep real DOM taps and native scrolling inside app windows. A swipe
+    // starting on a shortcut still turns the camera without launching it.
+    function screenDown(e) {
+      if (e.pointerType !== 'touch' || !e.isPrimary) return;
+      cancelTap = false;
+      if (!e.target.closest('.laptop-body') && active()) {
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lookOnly: true };
+      }
+    }
+    function screenMove(e) {
+      if (e.pointerId !== drag?.id) return;
+      move(e);
+      if (drag?.moved) cancelTap = true;
+    }
+    function screenClick(e) {
+      if (cancelTap && e.detail && e.pointerType !== 'mouse') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
     const events = [
       [window, 'keydown', keydown], [window, 'keyup', keyup], [window, 'blur', reset],
       [document, 'pointerlockchange', lockChange], [document, 'mousemove', mouseMove],
@@ -343,13 +397,19 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       [canvas, 'pointercancel', reset], [canvas, 'pointerleave', leave],
       [canvas, 'wheel', wheel], [canvas, 'contextmenu', context],
     ];
+    if (screen) {
+      events.push([screen, 'pointerdown', screenDown], [screen, 'pointermove', screenMove],
+        [screen, 'pointerup', up], [screen, 'pointercancel', reset], [screen, 'wheel', wheel]);
+      screen.addEventListener('click', screenClick, true);
+    }
     canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. E to sit, talk, pick up or place. X to sit while carrying. Space to stand. X to open. Plus and minus to zoom, 0 to reset.');
+    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. E to sit, talk, pick up or place. H to hear a request. X to sit while carrying. Space to stand. X to open. M to move furniture. Plus and minus to zoom, 0 to reset.');
     for (const [node, event, handler] of events) node.addEventListener(event, handler);
     const stopPinch = listenForPinch(canvas, zoom, () => {
+      cancelTap = true;
       reset();
       p.mouse.set(0, 0);
-    });
+    }, screen);
     p.resetZoom = () => zoom(0);
     p.invalidate = invalidate;
     p.toggleLock = toggleLock;
@@ -369,8 +429,9 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       if (active() && sameHit(expected, hit)) action(op, hit);
     };
     p.highlight = () => {
-      const next = locked() && active() && !current.current.carried && !p.screen?.hidden
-        ? laptopTarget()?.closest('button, input') : null;
+      const next = (locked() || current.current.touch) && active() && !current.current.placement &&
+        !current.current.selecting && !current.current.carried && !p.screen?.hidden
+        ? laptopTarget()?.closest('button, input, a, select') : null;
       if (hovered !== next) {
         hovered?.removeAttribute('data-aim');
         hovered = next;
@@ -384,19 +445,20 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       if (current.current.seat === 'paint') return physics.cast(ray.ray)?.object?.jar;
       return holder.current && ray.intersectObject(holder.current).find(hit => hit.object.name === 'tray')?.object.userData.tray;
     };
-    p.capture = source => {
+    p.capture = (source, station) => {
       const visible = hands.group.visible;
       hands.group.visible = false;
       try {
-        return source === 'tripod' ? renderPhoto(gl, scene, tripodCamera(), graphics) : draw();
+        return source === 'tripod' ? renderPhoto(gl, scene, tripodCamera(placed[station]), graphics) : draw();
       } finally { hands.group.visible = visible; invalidate(); }
     };
     return () => {
       stopPinch();
+      screen?.removeEventListener('click', screenClick, true);
       reset();
       for (const [node, event, handler] of events) node.removeEventListener(event, handler);
     };
-  }, [p, gl, scene, camera, draw, graphics, holder, ray, invalidate, onLock, physics, hands]);
+  }, [p, gl, scene, camera, draw, graphics, holder, ray, invalidate, onLock, physics, hands, placed, job, seat]);
 
   useFrame((_, delta) => {
     const level = graphics.resolution ? undefined : budget(delta, animating.current);
@@ -404,7 +466,6 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     if (level !== undefined) setDpr(renderDpr(size.width, size.height, window.devicePixelRatio, level));
     const dt = Math.min(delta, 0.1);
     const pose = p.pose;
-    let distance = 0;
     if (!seat && !paused && (p.held.size || p.stick.lengthSq())) {
       const key = name => +p.held.has(name);
       pose.yaw += (key('ArrowLeft') - key('ArrowRight')) * 1.88 * dt / p.zoom;
@@ -414,14 +475,14 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       const forward = key('KeyW') - key('KeyS') - p.stick.y;
       if (pose.stop) {
         if (right || forward) current.current.onAction('stand');
-      } else walk(pose, right, forward, dt * 2.18);
-      if (right || forward) distance = Math.hypot(x - pose.x, z - pose.z);
-      travel.current += distance;
+      } else walk(pose, right, forward, dt * 2.18, blocks);
+      if (right || forward) travel.current += Math.hypot(x - pose.x, z - pose.z);
       if (travel.current > 0.69) { travel.current = 0; onStep(); }
       animating.current = true;
       invalidate();
     }
-    const goal = seat ? seats[seat] : pose;
+    const station = seat === 'build' ? 'mat' : seat;
+    const goal = seat ? positionAt(station, placed[station], seats[seat]) : pose;
     const aspect = size.width / size.height;
     // Frame their face above the dialogue without moving the player or
     // overwriting the view they were using before the conversation.
@@ -459,8 +520,8 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    projectLaptop(p.screen, camera, size, seat || paused);
-    if (p.screen) p.screen.dataset.blocked = String(!!carried);
+    projectLaptop(p.screen, camera, size, seat || paused || placement || selecting, placed.laptop);
+    if (p.screen) p.screen.dataset.blocked = String(!!carried || !!placement || selecting);
     p.highlight?.();
 
     const targets = new Map();
@@ -470,7 +531,7 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     const fit = aimed?.fit;
     if (preview.current) preview.current.visible = false;
     for (const obj of [carried, other]) {
-      if (!obj || seat) continue;
+      if (!obj || seat || placement || selecting) continue;
       const { pose: hand, footprint, depthScale } = p.sample(obj, obj === other, aimed);
       const aligning = obj === carried && fit?.aligned;
       targets.set(obj.key, aligning ? approachFit(fit, hand.yaw, hand.q, p.shapes.get(obj.key)?.size) : hand);
@@ -483,9 +544,11 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     physics.slideDoor(dt, pose, p.tour?.residents ?? []);
     p.tour?.carry(targets);
-    const moving = physics.step(dt, targets, onLand);
-    if (moving || wasMoving.current) physics.render(p.nodes);
-    const painting = carried?.type === 'brush' && !seat && !paused;
+    const moving = physics.step(dt, targets);
+    const restore = previewing.current && !ghost;
+    if (moving || wasMoving.current || restore) physics.render(p.nodes, restore);
+    previewing.current = !!ghost;
+    const painting = carried?.type === 'brush' && !seat && !paused && !placement && !selecting;
     const brush = painting && p.nodes.get(carried.key);
     if (brush) {
       if (!moving && !wasMoving.current) brush.position.copy(physics.pose(carried));
@@ -495,8 +558,8 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
       p.reticle.style.transform = painting
         ? 'translate3d(' + p.mouse.x * size.width / 2 + 'px,' + -p.mouse.y * size.height / 2 + 'px,0)' : '';
     }
-    hands.group.visible = !seat && !paused;
-    if (hands.group.visible && hands.update(camera, p, carried, other, distance, dt, reduced.matches)) {
+    hands.group.visible = !seat && !paused && !placement && !selecting;
+    if (hands.group.visible && hands.update(camera, p, carried, other, dt, reduced.matches)) {
       animating.current = true;
       invalidate();
     }
@@ -512,6 +575,31 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     wasMoving.current = moving;
     const hit = seat || paused ? null : p.strokeTarget ?? aimed ?? p.peek?.();
+    if (preview.current && carried && jobAction(job, carried, hit, pose)) preview.current.visible = false;
+    if (ghost) {
+      ghost.visible = hit?.kind === 'placement' && !!hit.position;
+      if (ghost.visible) {
+        ghost.position.set(hit.position.x, hit.position.surface ? island.top : hit.position.y ?? 0, hit.position.z);
+        ghost.rotation.y = yawAt(hit.position);
+        // Show the same local poses that will be committed. The real bodies
+        // stay in the old room so cancelling needs no physics rollback.
+        for (const [key, local] of Object.entries(placement.contents)) {
+          const node = p.nodes.get(key);
+          if (!node) continue;
+          node.position.copy(local).applyQuaternion(ghost.quaternion).add(ghost.position);
+          if (local.q) node.quaternion.fromArray(local.q).premultiply(ghost.quaternion);
+          else node.rotation.set(0, local.yaw + ghost.rotation.y, 0);
+        }
+        if (ghost.userData.issue !== hit.issue) {
+          ghost.userData.issue = hit.issue;
+          for (const mesh of ghost.children) {
+            if (!mesh.material) continue;
+            if (mesh.userData.outline) mesh.material.color.set(hit.issue ? '#ff5747' : '#9bf6bd');
+            else mesh.material.color.set(hit.issue ? '#ff6460' : '#ffffff');
+          }
+        }
+      }
+    }
     if (p.marker) {
       const point = hit?.fit?.point.clone().project(camera);
       p.marker.hidden = !point || Math.abs(point.x) > 1 || Math.abs(point.y) > 1;
@@ -523,26 +611,34 @@ export default function Player({ input, preview, holder, zones, objects, onTarge
     }
     const anchor = p.prompt;
     const focus = cutting ? hit.object : carried ?? hit?.object ?? other;
+    const guiding = guide && p.arrow && p.corners;
+    const delivering = carried && guide?.held === carried;
+    const topInset = guiding || (anchor && focus && !touch) ? (p.status?.getBoundingClientRect().bottom ?? 0) + 8 : 8;
+    if (guiding) showMission(p, guide, hit, camera, size, topInset + 12);
     if (anchor && focus && !touch) {
       anchor.dataset.placed = 'true';
-      if (painting || cutting) {
+      if (delivering) {
+        // Keep the shelf or recipient above the player's hands unobstructed.
+        anchor.dataset.side = 'edge';
+        anchor.style.transform = 'translate3d(calc(50vw - 50%), calc(100dvh - 100% - 10px), 0)';
+      } else if (painting || cutting) {
         // Keep the tool prompt off the jaws and the part during a stroke.
         anchor.dataset.side = 'edge';
-        const top = cutting && p.mouse.y > 0.45 ? 'calc(100dvh - 100% - 10px)' : '10px';
+        const top = cutting && p.mouse.y > 0.45 ? 'calc(100dvh - 100% - 10px)' : topInset + 'px';
         anchor.style.transform = 'translate3d(calc(50vw - 50%), ' + top + ', 0)';
       } else {
         const onTable = !carried && !focus.rack && !focus.shelf && (focus.type === 'box' || focus.type === 'model');
-        placePrompt(anchor, size, camera, physics.pose(focus), p.shapes.get(focus.key)?.size ?? focus.size, onTable, p.bubble);
+        placePrompt(anchor, size, camera, physics.pose(focus), p.shapes.get(focus.key)?.size ?? focus.size, onTable, p.bubble, topInset);
       }
     }
     if (!sameHit(target.current, hit)) { target.current = hit; onTarget(hit); }
-    gl.domElement.style.cursor = painting ? 'none' : carried ? 'crosshair'
-      : hit?.object || hit?.control || hit?.kind === 'photo' ? 'pointer' : 'grab';
+    gl.domElement.style.cursor = painting ? 'none' : carried || placement || selecting ? 'crosshair'
+      : hit?.object || hit?.control || hit?.furniture || hit?.kind === 'photo' ? 'pointer' : 'grab';
   });
   return <primitive object={hands.group} />;
 }
 
-export function createInput() {
-  return { pose: { ...spawn }, mouse: new Vector2(), held: new Set(), stick: new Vector2(),
+export function createInput(start = spawn) {
+  return { pose: { ...start }, mouse: new Vector2(), held: new Set(), stick: new Vector2(),
     reach: 1.18, zoom: 1, turns: new Map(), nodes: new Map(), shapes: new Map(), sites: [] };
 }

@@ -6,7 +6,7 @@ import logo from '../assets/brand/kito.svg';
 import { stock } from './shop/stock.js';
 import World from './World.jsx';
 import GraphicsSettings, { usePreferences } from './GraphicsSettings.jsx';
-import { Panel } from './Library.jsx';
+import { Panel } from '../ui/Panel.jsx';
 import { Install } from '../offline/PlayAnywhere.jsx';
 import { FullscreenButton } from '../ui/FullscreenButton.jsx';
 import { enterFullscreen, mobileDisplay } from '../ui/fullscreen.js';
@@ -14,11 +14,11 @@ import './startMenu.css';
 
 // Render the stocked store without mounting the player's autosaves, hands,
 // physics or errands. Waiting at the title leaves the saved room untouched.
-function StorePreview({ graphics }) {
+function StorePreview({ graphics, onReady }) {
   const objects = useMemo(() => stock(models, {}), []);
   const input = useRef({ nodes: new Map(), shapes: new Map() });
   const [failed, setFailed] = useState(false);
-  return !failed && <World opening input={input} graphics={graphics}
+  return !failed && <World opening input={input} graphics={graphics} onReady={onReady}
     objects={objects} switches={[]} paintKit={paintKits[0]} onError={() => setFailed(true)} />;
 }
 
@@ -47,14 +47,18 @@ function ConfirmNewGame({ cancel, enter }) {
   </dialog>;
 }
 
-export default function StartMenu({ enter }) {
+export default function StartMenu({ enter, onReady }) {
   const [prefs, setPrefs] = usePreferences();
   const [settings, setSettings] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const manualDisplay = useRef(false);
-  function play() {
+  function play(reset = false) {
     if (mobileDisplay() && !manualDisplay.current) enterFullscreen();
-    enter();
+    enter(reset);
+  }
+  function select(e) {
+    if (e.pointerType === 'mouse' && e.target.matches('button') && document.activeElement !== e.target)
+      e.target.focus({ preventScroll: true });
   }
   function navigate(e) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -64,13 +68,13 @@ export default function StartMenu({ enter }) {
     buttons[([...buttons].indexOf(e.target) + step + buttons.length) % buttons.length].focus();
   }
   return <main className="studio start-menu">
-    <StorePreview graphics={prefs} />
+    <StorePreview graphics={prefs} onReady={onReady} />
     <div className="start-content">
       <h1><img src={logo} alt="Kito" />Cozy Digital Model Kit Simulator</h1>
-      <nav aria-label="Start menu" onKeyDown={navigate}>
+      <nav aria-label="Start menu" onKeyDown={navigate} onPointerMove={select}>
         <button onClick={() => setConfirm(true)}>New Game</button>
-        <button onClick={play}>Continue</button>
-        <button className="performance-link" onClick={() => setSettings(true)}>Settings</button>
+        <button autoFocus onClick={() => play()}>Continue</button>
+        <button onClick={() => setSettings(true)}>Settings</button>
       </nav>
     </div>
     <div className="launch-controls">
@@ -81,6 +85,6 @@ export default function StartMenu({ enter }) {
     {settings && <Panel className="performance-panel" title="Settings" close={() => setSettings(false)}>
       <GraphicsSettings {...{ prefs, setPrefs }} />
     </Panel>}
-    {confirm && <ConfirmNewGame cancel={() => setConfirm(false)} enter={play} />}
+    {confirm && <ConfirmNewGame cancel={() => setConfirm(false)} enter={() => play(true)} />}
   </main>;
 }

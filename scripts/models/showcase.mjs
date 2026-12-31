@@ -1,4 +1,5 @@
 import { Box3, Color, Vector3 } from 'three';
+import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { createServer } from 'vite';
 import { loadModel } from './load.mjs';
 import { keyAt, writeKit } from './geometry.mjs';
@@ -63,5 +64,10 @@ for (const { slug, parts, credit } of models) {
   for (const v of vertices.values()) v.p.divideScalar(v.count);
   props.set(slug, result);
 }
+await MeshoptSimplifier.ready;
 await writeKit({ output: new URL('../../models/showcase.glb', import.meta.url), generator: 'Kito display miniatures',
-  extras: credits, parts: props, origin: new Vector3(), scale: 1, vertexColors: true });
+  extras: credits, parts: props, origin: new Vector3(), scale: 1, vertexColors: true,
+  simplify(indices, positions) {
+    return MeshoptSimplifier.simplify(indices, positions, 3, 450 * 3, 0.035, ['Permissive', 'Prune'])[0];
+  },
+});

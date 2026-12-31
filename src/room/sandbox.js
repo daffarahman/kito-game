@@ -1,8 +1,8 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { createTrays } from '../../models/trays.js';
 import { mates, sectionsOf } from '../workbench/kit.js';
-import { bin, halfRoom, island, plinth, rackPosition } from './navigation.js';
-import { counter, shop } from './shop/layout.js';
+import { origins, itemSlots, positionAt, yawAt, bin, binSlots, tableSlots, halfRoom, island, plinth, rackPosition } from './navigation.js';
+import { counter, featureRack, inBin, shop, storeBin } from './shop/layout.js';
 import { paintKits } from '../paintKits.js';
 
 export const layoutKey = 'kito:room-layout-v3';
@@ -10,6 +10,7 @@ export const keyFor = (item, type, id = '') => item.id + ':' + type + (id ? ':' 
 export const at = (x, y, z, yaw = 0) => ({ x, y, z, yaw });
 export const boxHome = at(island.bench, 0.835, 0.13);
 export const cutterHome = at(island.bench + 0.63, 0.835, 0.26, -0.4);
+export const brushKeys = ['brush:0', 'brush:1'];
 export const modelWidth = 0.66;
 
 const half = 0.5;
@@ -32,7 +33,7 @@ export function sprues(model) {
   return cache.get(model);
 }
 
-export function readLayout(item) {
+export function readLayout(item, room = {}) {
   try {
     const current = localStorage.getItem(layoutKey);
     const previous = current ?? localStorage.getItem('kito:room-layout-v2');
@@ -43,11 +44,13 @@ export function readLayout(item) {
         (p.x <= halfRoom || (p.z >= shop.back && p.y < shop.height + 0.05)) &&
         Math.abs(p.z) <= halfRoom && p.y >= -0.05 && p.y < 5.65 &&
         (!p.q || (Array.isArray(p.q) && p.q.length === 4 && p.q.every(Number.isFinite) && Math.abs(Math.hypot(...p.q) - 1) < 0.001))));
+      // Both brushes now share the paint box pot. Keep any loose brush positions.
+      delete layout['brushes:1'];
       // Move saved bin contents once, before the sofa occupies the old corner.
       // Leave new items placed on the sofa at their saved positions.
       if (previous == null) for (const pos of Object.values(layout)) {
-        if (pos && Math.abs(pos.x + 7.12) < bin.radius && Math.abs(pos.z - 7.12) < bin.radius &&
-            pos.y > 0.06 && pos.y < bin.height + 0.2) {
+        if (pos && Math.abs(pos.x + 7.12) < storeBin.radius && Math.abs(pos.z - 7.12) < storeBin.radius &&
+            pos.y > 0.06 && pos.y < storeBin.height + 0.2) {
           pos.x += bin.x + 7.12;
           pos.z += bin.z - 7.12;
         }
@@ -63,10 +66,28 @@ export function readLayout(item) {
         if (Math.hypot(pos.x + 6.95, pos.z + 1.59) < 0.25) { pos.x -= 0.23; pos.z -= 2.47; }
         if (Math.hypot(pos.x - 7.15, pos.z - 0.14) < 0.25) { pos.x -= 3.9; pos.z += 5.47; }
       }
+      // The pantry replaced the car display. Only move old spawn stacks
+      // that would now occupy the counter or its serving aisle.
+      for (const [key, pos] of Object.entries(layout)) {
+        if (/^shop:(cars|bar):/.test(key)) delete layout[key];
+        if (!pos) continue;
+        // Keep the original shelf keys, moving only items resting in the
+        // previous Staff Picks slots. Loose stock stays where it was left.
+        if (key.startsWith('shop:picks:')) {
+          const column = Number(key.split(':').at(-1));
+          const offset = key.includes(':built:') ? (column - 1.5) * 0.91 : (column - 2) * 0.71;
+          if (Math.abs(pos.x - 12.78 - offset) < 0.06 && Math.abs(pos.z - featureRack.z) < 0.42)
+            pos.x += featureRack.x - 12.78;
+        }
+        if (!key.startsWith('cardboard:')) continue;
+        if (Math.hypot(pos.x - 9.73, pos.z - 4.58) < 0.18) { pos.x -= 1.12; pos.z += 0.16; }
+        if (Math.hypot(pos.x - 15.74, pos.z - 7.41) < 0.18) pos.x -= 4.2;
+        if (Math.hypot(pos.x - 19.35, pos.z - 5.89) < 0.18) { pos.x -= 6.8; pos.z += 1.52; }
+      }
       return layout;
     }
   } catch { /* Use the starter layout. */ }
-  return item.kit.fitted.length ? {} : { [keyFor(item, 'box')]: boxHome };
+  return !item || item.kit.fitted.length ? {} : { [keyFor(item, 'box')]: positionAt('mat', room.mat, boxHome) };
 }
 
 // Missing positions spawn permanent props at their defaults. Mark those as
@@ -80,21 +101,21 @@ export function emptyTrash(layout, contents) {
   return next;
 }
 
-function sectionHome(section) {
-  return section ? offset(boxHome, -(section % 4) * 0.74, Math.floor(section / 8) * 0.28,
-    Math.floor(section / 4) % 2 ? -0.56 : 0) : boxHome;
+function sectionHome(section, room) {
+  const home = positionAt('mat', room.mat, boxHome);
+  return section ? offset(home, (section % 2 ? -1 : 1) * 0.44, Math.ceil(section / 2) * 0.28, 0) : home;
 }
 
-export function recoverKit(layout, item) {
+export function recoverKit(layout, item, room = {}) {
   // A null patch clears a stored marker, restoring the default position or
   // packing the item back into its box. Loose builds also need a place to land.
   const changes = Object.fromEntries(Object.entries(layout).filter(([key, pos]) =>
     pos === null && key.startsWith(item.id + ':')));
   const box = keyFor(item, 'box');
-  if (layout[box] === null) changes[box] = boxHome;
+  if (layout[box] === null) changes[box] = sectionHome(0, room);
   for (const [section, ids] of sectionsOf(item.kit).entries()) {
     const key = keyFor(item, 'model', section ? ids[0] : null);
-    if (layout[key] === null) changes[key] = sectionHome(section);
+    if (layout[key] === null) changes[key] = sectionHome(section, room);
   }
   return changes;
 }
@@ -138,22 +159,54 @@ export function unpackRemaining(item, pose, layout) {
   return result;
 }
 
-export function objectsInRoom(items, boxes, display, layout, selected, bottles = [], opened = paintKits[0], loads = {}) {
-  const all = [{ key: 'cutter', type: 'cutter', size: [0.15, 0.035, 0.31], pos: layout.cutter ?? cutterHome }];
-  for (const [i, x] of [island.paint - 0.7, island.bench + 1.42].entries()) {
-    const key = 'brushes:' + i;
-    const tool = 'brush:' + i;
-    all.push({ key, type: 'brushes', size: [0.17, 0.37, 0.17], pos: layout[key] ?? at(x, 0.835, 0.122),
-      tool: tool in layout ? null : tool, brushKey: tool });
-    if (layout[tool]) all.push({ key: tool, type: 'brush', size: [0.036, 0.032, 0.34], pos: layout[tool], load: loads[tool] });
+// Default shelf contents follow the cabinet automatically. Move the loose
+// items sitting on it too, preserving the item's tilt and its local offset.
+export function relocateContents(slot, before, after, objects, hands, physics) {
+  const changes = {};
+  const basket = binSlots.includes(slot);
+  const cabinet = itemSlots.shelf.includes(slot) || itemSlots.display.includes(slot);
+  if (!basket && !tableSlots.includes(slot) && !cabinet && !itemSlots.table.includes(slot) &&
+      !itemSlots.photo.includes(slot) && !itemSlots.mat.includes(slot) && slot !== 'paint') return changes;
+  const origin = origins[slot];
+  const bottom = cabinet ? 0.43 : 0.80;
+  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yawAt(after) - yawAt(before));
+  for (const o of objects) {
+    if (o.rack || o.shelf || hands.includes(o.key) || physics?.borrowed(o.key)) continue;
+    const pos = positionAt(slot, before, physics?.pose(o) ?? o.pos, true);
+    if (basket) {
+      if (!inBin(offset(pos, 0, o.size[1] / 2, 0), bin)) continue;
+    } else if (pos.y < bottom || pos.y > 2.85 ||
+        Math.abs(pos.x - origin.x) > (origin.w ?? 2.46) / 2 ||
+        Math.abs(pos.z - origin.z) > (origin.d ?? 1.17) / 2) continue;
+    const next = positionAt(slot, after, pos);
+    if (pos.q) next.q = new Quaternion(...pos.q).premultiply(rotation).toArray();
+    changes[o.key] = next;
+  }
+  return changes;
+}
+
+export function objectsInRoom(items, boxes, display, layout, selected, bottles = [], opened = paintKits[0], loads = {}, hasDisplay = true, room = {}, spares = []) {
+  const racks = itemSlots.shelf.filter(key => room[key]);
+  const cases = itemSlots.display.filter(key => room[key]);
+  const cutter = positionAt('mat', room.mat, cutterHome);
+  const all = [{ key: 'cutter', type: 'cutter', size: [0.15, 0.035, 0.31], pos: layout.cutter ?? cutter }];
+  const pot = positionAt('paint', room.paint, at(island.paint - 0.7, 0.835, -0.32));
+  all.push({ key: 'brushes:0', type: 'brushes', size: [0.17, 0.37, 0.17], home: pot, pos: layout['brushes:0'] ?? pot,
+    tools: brushKeys.filter(key => !(key in layout)) });
+  for (const key of brushKeys) {
+    if (layout[key]) all.push({ key, type: 'brush', size: [0.036, 0.032, 0.34], pos: layout[key], load: loads[key] });
   }
   for (const kit of paintKits) bottles.forEach(({ pos: [x, y, z] }, i) => {
-    const key = 'paint:' + (kit.id === 'basic' ? '' : kit.id + ':') + i;
-    const home = at(x, y - 0.057, z);
-    const pos = layout[key] ?? home;
-    // Pack up only jars still in the insert. Loose jars stay wherever they were put.
-    if (kit !== opened && Math.hypot(pos.x - x, pos.y - home.y, pos.z - z) < 0.06) return;
-    all.push({ key, type: 'paint', jar: kit.jars[i], kitId: kit.id, size: [0.092, 0.114, 0.092], home, pos });
+    const jarKey = (kit.id === 'basic' ? '' : kit.id + ':') + i;
+    function jar(key, point) {
+      const home = positionAt('paint', room.paint, point);
+      const pos = layout[key] ?? home;
+      // Switching sets packs both rows, leaving loose jars where the player put them.
+      if (kit !== opened && Math.hypot(pos.x - home.x, pos.y - home.y, pos.z - home.z) < 0.06) return;
+      all.push({ key, type: 'paint', jar: kit.jars[i], kitId: kit.id, size: [0.092, 0.114, 0.092], home, pos });
+    }
+    jar('paint:' + jarKey, at(x, y - 0.057, z));
+    if (spares.includes(kit.id)) jar('spare:' + jarKey, at(x, island.top + 0.005, z + 0.17));
   });
   for (const item of items) {
     const { model, kit } = item;
@@ -173,12 +226,13 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
       const inside = next?.letter ? { type: 'sprue', tray: next } : next;
       add('box', [0.72, open ? 0.124 : 0.164, depth], box, null, { inside, open });
     } else if (index !== -1) {
-      const [x, y, z] = rackPosition(index);
+      const rack = racks[Math.floor(index / 8)] ?? 'shelf';
+      const [x, y, z] = rackPosition(index % 8);
       const width = Math.min(0.75, model.coverAspect * 0.398);
       const size = [width, width * 0.228, width / model.coverAspect];
-      const pos = at(x, y - 0.182 + size[2] / 2, z - size[1] / 2);
-      pos.q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2).toArray();
-      add('box', size, pos, null, { rack: true });
+      const pos = positionAt(rack, room[rack], at(x, y - 0.182 + size[2] / 2, z - size[1] / 2));
+      pos.q = new Quaternion().setFromEuler(new Euler(Math.PI / 2, yawAt(room[rack]), 0, 'YXZ')).toArray();
+      add('box', size, pos, null, { rack });
     }
     if (lid) add('lid', [0.73, 0.058, depth + 0.01], lid);
     if (placed('manual')) add('manual', [0.47, 0.014, 0.303], placed('manual'));
@@ -187,7 +241,7 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
       if (pos) add('sprue', [0.664, 0.038, 0.356], pos, tray.letter, { tray });
       for (const slot of tray.slots) {
         if (!kit.cut?.includes(slot.id) || kit.fitted.includes(slot.id)) continue;
-        const part = placed('part', slot.id) ?? offset(pos ?? boxHome, slot.x, pos ? 0.039 : 0, slot.z);
+        const part = placed('part', slot.id) ?? offset(pos ?? sectionHome(0, room), slot.x, pos ? 0.039 : 0, slot.z);
         add('part', [slot.w * 0.84, 0.038, slot.d * 0.76], part, slot.id, { slot, ids: [slot.id] });
       }
     }
@@ -195,11 +249,11 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
       const i = display.indexOf(item);
       const id = section ? ids[0] : null;
       const pos = placed('model', id);
-      if (pos || i >= 0 || (selected === item && ids.length < model.partIds.length)) {
-        const shelf = !pos && i >= 0;
+      if (pos || i >= 0 || (selected === item && (!hasDisplay || ids.length < model.partIds.length))) {
+        const shelf = !pos && i >= 0 && (cases[Math.floor(i / 6)] ?? 'display');
         const width = shelf ? 0.584 : modelWidth;
         add('model', [width, 0.235, model.category === 'car' ? 0.46 : width],
-          pos ?? (shelf ? at(...plinth(i)) : sectionHome(section)), id, { shelf, ids, section });
+          pos ?? (shelf ? positionAt(shelf, room[shelf], at(...plinth(i % 6))) : sectionHome(section, room)), id, { shelf, ids, section });
       }
     }
   }

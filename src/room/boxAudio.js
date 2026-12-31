@@ -1,4 +1,4 @@
-// Time each sound from the user's action, including the impact on landing.
+// Only explicit player actions trigger these sounds.
 export function createBoxAudio() {
   if (!window.AudioContext) return null;
   let context;
@@ -37,6 +37,18 @@ export function createBoxAudio() {
     }
 
     return {
+      blend() {
+        const t = context.currentTime;
+        cue(t, 0.62, 0.055, 250, 1350);
+        cue(t, 0.56, 0.022, 82, 245, 'triangle');
+        cue(t + 0.34, 0.24, 0.021, 220, 68, 'triangle');
+      },
+      sip() {
+        const t = context.currentTime;
+        cue(t, 0.46, 0.07, 1100, 2550);
+        cue(t + 0.25, 0.105, 0.035, 340, 640, 'sine');
+        cue(t + 0.36, 0.14, 0.04, 320, 145, 'sine');
+      },
       step() {
         const t = context.currentTime;
         cue(t, 0.084, 0.044, 178, 88);

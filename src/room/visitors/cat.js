@@ -25,7 +25,7 @@ export function chatWithCat(cat) {
   return page(0);
 }
 
-export function createCat(random = Math.random) {
+export function createCat(random = Math.random, perches = seats, walls) {
   const cat = { cat: true, name: 'Cat', x: spawn.x + 1.36, y: 0, z: 1.6, yaw: Math.PI / 2, height: 0.43,
     speed: 0, phase: 0, sit: 0, glance: 0, tilt: 0, arch: 0, reply: 0, path: [], wait: 1.5,
     stop: null, jump: null, visible: false, step };
@@ -46,7 +46,7 @@ export function createCat(random = Math.random) {
     if (trips < 2) goal = haunts[trips];
     else if (trips === 4) goal = haunts[6];
     else if (trips === 2 || (trips % 3 === 0 && random() < 0.69)) {
-      const available = seats.filter(s => !group.some(p =>
+      const available = perches.filter(s => !group.some(p =>
         (p.stop?.chair && distance(s, p.stop) < 0.8) || distance(p, s.chair) < 0.65));
       goal = available[Math.floor(random() * available.length)];
     } else if (curious && random() < 0.34) {
@@ -54,7 +54,7 @@ export function createCat(random = Math.random) {
     }
     trips++;
     goal ??= haunts[Math.floor(random() * haunts.length)];
-    const path = distance(cat, goal) > 0.48 && route(cat, goal, obstacles);
+    const path = distance(cat, goal) > 0.48 && route(cat, goal, obstacles, walls);
     if (!path) { cat.wait = 0.8; return; }
     cat.path = path;
     cat.stop = goal;
@@ -99,9 +99,9 @@ export function createCat(random = Math.random) {
     if (speaker || time < nextPet || cat.jump || cat.y || cat.sit || (cat.stop?.chair && !cat.path.length)) return;
     for (const p of people) {
       const d = distance(cat, p);
-      if (d < 0.58 || d > 0.86 || met.has(p) || p.clerk || p.parcel || p.snack || p.rest || p.sit ||
+      if (d < 0.58 || d > 0.86 || met.has(p) || p.customer || p.clerk || p.calling || p.parcel || p.snack || p.rest || p.sit ||
           p.stop?.chair || p.stop?.rest || p.handleAt || p.react > time || distance(p, player) < 0.55 ||
-          !visible(cat, p) || !visible(cat, p, clutter)) continue;
+          !visible(cat, p, walls) || !visible(cat, p, clutter)) continue;
       met.add(p);
       if (random() > 0.55) continue;
       friend = p;

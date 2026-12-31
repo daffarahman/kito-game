@@ -120,14 +120,14 @@ function grasp(mesh, side, object, node, camera, player, offhand) {
   mesh.position.subVectors(contact, palm);
 }
 
-function rest(mesh, side, camera, stride) {
-  // Keep resting fingers inside the player's clearance at walls.
+// Start each pickup at the lower corner of the current view.
+function startReach(mesh, side, camera) {
   const depth = 0.14;
   const halfHeight = Math.tan(MathUtils.degToRad(camera.fov / 2)) * depth;
   const scale = 0.00242 * Math.min(1, camera.aspect * 1.38);
   const lift = Math.max(0, 1 - camera.aspect) * 0.22;
-  mesh.position.set(side * halfHeight * camera.aspect * 0.8, halfHeight * (-0.98 + lift + stride * 0.025), -depth);
-  mesh.rotation.set(0.3 + side * 0.03 + stride * 0.04, side * 0.29, side * 0.33 + 0.05, 'YXZ');
+  mesh.position.set(side * halfHeight * camera.aspect * 0.8, halfHeight * (-0.98 + lift), -depth);
+  mesh.rotation.set(0.3 + side * 0.03, side * 0.29, side * 0.33 + 0.05, 'YXZ');
   mesh.scale.set(side * scale, scale, scale);
   mesh.morphTargetInfluences[0] = 0.19;
 }
@@ -138,33 +138,36 @@ export function createHands() {
   const material = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const arms = [1, -1].map(side => {
     const mesh = new Mesh(geometry, material);
+    mesh.visible = false;
     group.add(mesh);
     return { mesh, side, from: new Vector3(), rotation: new Quaternion(), time: 1 };
   });
-  let phase = 0, pace = 0;
-  function update(camera, player, carried, other, distance, dt, reduced) {
+  function update(camera, player, carried, other, dt, reduced) {
     group.position.copy(camera.position);
     group.quaternion.copy(camera.quaternion);
-    phase += distance * Math.PI / 0.69;
-    pace = reduced ? 0 : MathUtils.damp(pace, distance ? 1 : 0, 14, dt);
     const left = other ?? (needsSupport(carried, player) ? carried : null);
-    let animating = !distance && pace > 0.01;
+    let animating = false;
     for (const arm of arms) {
       const { mesh, side } = arm;
       const obj = side > 0 ? carried : left;
       const node = obj && player.nodes.get(obj.key);
-      const offhand = !!obj && obj === other;
-      if (arm.key !== obj?.key || arm.offhand !== offhand) {
+      if (!node) {
+        mesh.visible = false;
+        continue;
+      }
+      const offhand = obj === other;
+      if (!mesh.visible || arm.key !== obj.key || arm.offhand !== offhand) {
+        if (!mesh.visible) startReach(mesh, side, camera);
+        mesh.visible = true;
         arm.from.copy(mesh.position);
         arm.rotation.copy(mesh.quaternion);
         arm.scale = mesh.scale.y;
         arm.grip = mesh.morphTargetInfluences[0];
         arm.time = arm.from.z < 0 ? 0 : 1;
-        arm.key = obj?.key;
+        arm.key = obj.key;
         arm.offhand = offhand;
       }
-      if (node) grasp(mesh, side, obj, node, camera, player, offhand);
-      else rest(mesh, side, camera, side * Math.sin(phase) * pace);
+      grasp(mesh, side, obj, node, camera, player, offhand);
 
       // Blend in screen space only when changing hands. Once in contact
       // the grip tracks the prop exactly, without a second spring or delay.

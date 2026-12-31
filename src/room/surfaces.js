@@ -1,4 +1,4 @@
-import { kitBlue, kitMark, kitWhite } from '../kitCover.js';
+import { boxType, printText } from '../kitCover.js';
 import { CanvasTexture, MirroredRepeatWrapping, RepeatWrapping, SRGBColorSpace } from 'three';
 
 function randomStream(seed) {
@@ -69,9 +69,7 @@ export function sign(text, bg = '#191b1d', ink = '#fffdf5') {
     border(c, ink + '80', w, h, 2, 1);
     c.textAlign = 'center';
     c.fillStyle = ink;
-    c.font = 'bold 40px monospace';
-    const title = text.toUpperCase();
-    c.fillText(title.length < 8 ? title.split('').join(' ') : title, w / 2, 40, w - 24);
+    printText(c, text, w / 2, 40, w - 24, 40);
   });
 }
 
@@ -156,27 +154,11 @@ export function paintLabel() {
     fill(c, '#212326', 0, 0, w, 7);
     fill(c, '#a03c2c', 0, h - 5, w, 3);
     c.textAlign = 'center';
-    c.font = '900 18px sans-serif';
+    c.font = '600 18px ' + boxType;
     c.fillStyle = '#1b302e';
-    c.fillText('KITO', 96, 23);
+    c.fillText('Kito', 96, 23);
     for (const x of [8, 134]) {
       for (let i = 0; i < 4; i++) fill(c, '#5f574e', x, 7 + i * 5, 46 - (i % 3) * 6, 2);
-    }
-  });
-}
-
-export function boxLabel(model, mark) {
-  return print(384, 68, (c, w, h) => {
-    kitMark(c, mark, 72, h);
-    fill(c, kitWhite, 72, 0, w - 72, h);
-    c.fillStyle = kitBlue;
-    c.font = 'bold 22px sans-serif';
-    c.fillText(model.name.toUpperCase(), 84, 32, 228);
-    c.font = 'bold 12px monospace';
-    c.fillText('MODEL KIT   /   ' + model.partIds.length + ' PARTS', 85, 51);
-    const rand = randomStream(model.partIds.length);
-    for (let x = 326; x < 374; x += 2 + Math.floor(rand() * 3)) {
-      fill(c, kitBlue, x, 10, 1 + Math.floor(rand() * 2), 36);
     }
   });
 }

@@ -25,7 +25,8 @@
   gap: 8px;
   padding-inline: 8px;
   font-size: 21px;
-  text-shadow: var(--outline);
+  -webkit-text-stroke: var(--outline);
+  paint-order: stroke fill;
 }
 .tray-picker {
   min-width: 44px;
@@ -57,7 +58,8 @@
   height: clamp(88px, 7.8vw, 112px);
   cursor: grab;
   touch-action: pan-y;
-  text-shadow: var(--outline);
+  -webkit-text-stroke: var(--outline);
+  paint-order: stroke fill;
   font-size: 21px;
 }
 .part img {
@@ -72,7 +74,7 @@
 .part-code { position: absolute; bottom: 0; }
 .part[data-fitted] { cursor: pointer; }
 .part[data-fitted] img { opacity: .4; }
-.part-check { position: absolute; top: 4px; right: 4px; color: var(--gold); filter: drop-shadow(1px 1px var(--ink)); }
+.part-check { position: absolute; top: 4px; right: 4px; color: var(--gold); filter: url(#ink-outline); }
 .part:is([aria-pressed="true"],:focus-visible,:hover) { color: var(--gold); }
 .part:is([aria-pressed="true"],:focus-visible,:hover) .part-code::before {
   content: '>';
@@ -104,7 +106,7 @@
     place-items: center;
     width: 44px;
     color: var(--ink);
-    filter: drop-shadow(1px 1px white);
+    filter: url(#ink-outline);
   }
   [data-drawer=grid] .drawer-toggle { color: white; filter: none; }
   .part-scroll { grid-template-columns: repeat(auto-fill, minmax(var(--slot), 1fr)); }

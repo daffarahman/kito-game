@@ -1,36 +1,28 @@
-import { kitMark, kitBlue, kitWhite } from '../kitCover.js';
+import { kitMark, kitWhite, printText } from '../kitCover.js';
 import { print } from './surfaces.js';
 
-// The real box and its open lid use the same Kito print, with a window over the jars.
+// Match each face's aspect ratio. On the open lid each color sits above its jar.
 export function paintSleeve(kit, mark, lid = false) {
-  return print(768, lid ? 256 : 360, (c, w, h) => {
+  return print(lid ? 768 : 750, lid ? 256 : 360, (c, w) => {
     kitMark(c, mark, 226, 108);
-    c.globalCompositeOperation = 'destination-over';
     c.fillStyle = kitWhite;
-    c.fillRect(0, 0, w, h);
-    c.globalCompositeOperation = 'source-over';
-    c.fillStyle = kitBlue;
-    c.font = '900 51px Arial';
-    c.fillText(kit.name.toUpperCase(), 246, 65, 500);
-    c.font = 'bold 23px monospace';
-    c.fillText('08 JARS  /  ' + kit.use.toUpperCase(), 247, 96, 496);
-    c.fillRect(10, 118, w - 20, h - 128);
-    kit.jars.forEach((jar, i) => {
-      const x = 23 + i * 92;
-      c.fillStyle = jar.color;
-      if (lid) c.fillRect(x, 130, 78, 102);
-      else {
-        c.fillRect(x + 3, 172, 72, 151);
-        c.fillStyle = '#ffffff55';
-        c.fillRect(x + 8, 177, 9, 141);
-        c.fillStyle = '#f4efda';
-        c.fillRect(x + 2, 214, 74, 60);
-        c.drawImage(mark, x + 9, 233, 60, 22);
-        c.fillStyle = '#717679';
-        c.fillRect(x, 145, 78, 32);
-        c.fillStyle = '#aaaeb1';
-        for (let j = 0; j < 9; j++) c.fillRect(x + 4 + j * 8, 147, 4, 27);
-      }
+    printText(c, kit.name, 226, 72, w - 250, 56);
+    c.fillStyle = '#fff1cf';
+    c.beginPath();
+    c.roundRect(20, 112, w - 40, lid ? 112 : 224, 24);
+    c.fill();
+    c.strokeStyle = '#000';
+    c.lineWidth = 5;
+    const columns = lid ? kit.jars.length : 4;
+    const spacing = lid ? 90 : 172;
+    kit.jars.forEach(({ color }, i) => {
+      const x = w / 2 + (i % columns - (columns - 1) / 2) * spacing;
+      const y = lid ? 168 : 172 + Math.floor(i / columns) * 104;
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(x, y, lid ? 36 : 44, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
     });
   });
 }

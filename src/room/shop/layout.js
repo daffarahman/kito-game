@@ -1,6 +1,10 @@
 export const shopName = 'Kito Digital Model Store';
 export const shop = { left: 8, right: 20, back: -6, front: 8, height: 3.75 };
 export const door = { x: shop.left, z: 2.65, half: 1.5, height: 2.68 };
+// The front wall is on the right when walking in from the workshop.
+export const streetDoor = { x: (shop.left + shop.right) / 2, z: shop.front, half: 1.06, height: 2.58 };
+export const streetLeafX = (side, opening) =>
+  streetDoor.x + side * streetDoor.half * (0.5 + opening);
 export const clerk = { x: 18.84, z: 3.04, height: 1.79 };
 export const clerkChair = { x: 19.61, z: clerk.z, yaw: -Math.PI / 2, w: 0.65, d: 0.93, h: 1.08 };
 export const rack = { x: 12.98, z: 0.76, w: 4.48, d: 1, levels: [0.36, 0.87, 1.38] };
@@ -18,11 +22,10 @@ export const mats = [
   { x: 18.12, z: -0.72, rest: 'sit' },
 ];
 // A lower double-sided rack leaves the refreshment counter in view.
-export const featureRack = { x: 12.78, z: 4.85, w: 3.8, d: 0.94, levels: [0.36, 0.88], top: 1.42 };
+export const featureRack = { x: 11.52, z: 4.85, w: 3.8, d: 0.94, levels: [0.36, 0.88], top: 1.42 };
 export const specialtyRacks = [
   { id: 'vintage', title: 'Classic Flight', x: 14.05, z: -5.64, side: 1, kits: [3, 2, 5, 1] },
   { id: 'space', title: 'Air & Space', x: 17.38, z: -5.64, side: 1, kits: [4, 0, 1, 5] },
-  { id: 'cars', title: 'Sports Cars', x: 17.74, z: 7.64, side: -1, kits: [6, 7, 6, 7] },
 ].map(section => ({ ...section, w: 3.16, d: 0.62, levels: rack.levels }));
 export const counter = { x: 17.39, z: 3.04, w: 0.84, d: 4, top: 0.98 };
 export const paintRack = { x: 8.38, z: -2.46, w: 0.58, d: 3.4, levels: [0.48, 1.03, 1.58] };
@@ -40,32 +43,40 @@ export function binObstacle({ x, z, radius }) {
   return [x - clearance, x + clearance, z - clearance, z + clearance];
 }
 export const vending = { x: 10.07, z: 7.44, w: 1.36, d: 1.02 };
-export const kitchen = { x: 13.13, z: 7.46, w: 4.39, d: 0.96, top: 0.9 };
+export const kitchen = { x: 17.56, z: 7.46, w: 4.39, d: 0.96, top: 0.9 };
+export const urnX = kitchen.x + 0.42;
 export const returns = { x: 5.6, z: 7.42, w: 3.4, d: 0.84, top: 0.85 };
 export const tables = [rack, gallery, books, miniRack, tent, gear, featureRack, ...specialtyRacks, counter, vending, kitchen, returns, paintRack];
-export const food = ['Jet Noodles', 'Rail Coffee', 'Flyby Cola', 'Yuzu Fizz'];
+// Product numbers are part of saved cup and can keys.
+export const food = ['Jet Noodles', 'Rail Coffee', 'Flyby Cola', 'Yuzu Fizz', 'Nice Milk hazelnut shake'];
+export const milkshakeMachine = {
+  x: kitchen.x - 0.6, y: 1.44, z: 7.39, w: 0.82, h: 1.08, d: 0.66, overhang: 0.22, product: 4, prepare: 'Place milkshake mug', action: 'Make hazelnut milkshake',
+};
 export const machines = [
-  { x: 14.62, y: 1.36, z: 7.41, w: 0.99, h: 0.92, d: 0.61, product: 0, action: 'Make cup noodles' },
-  { x: 11.64, y: 1.34, z: 7.41, w: 0.81, h: 0.88, d: 0.6, product: 1, action: 'Pour coffee' },
+  { x: kitchen.x + 1.49, y: 1.36, z: 7.41, w: 0.99, h: 0.92, d: 0.61, product: 0, prepare: 'Place noodle cup', action: 'Make cup noodles' },
+  { x: kitchen.x - 1.49, y: 1.34, z: 7.41, w: 0.81, h: 0.88, d: 0.6, product: 1, prepare: 'Place coffee cup', action: 'Pour coffee' },
   ...[2, 3].map((product, i) => ({
     x: vending.x + (i - 0.5) * 0.58, y: 1.47, z: 6.91, w: 0.58, h: 1.16, d: 0.15,
-    product, action: 'Get ' + food[product],
+    product, can: true, action: 'Get ' + food[product],
   })),
+  milkshakeMachine,
 ];
 
 export function footprint({ x, z, w, d }) {
   return [x - w / 2 - 0.25, x + w / 2 + 0.25, z - d / 2 - 0.25, z + d / 2 + 0.25];
 }
 
+export const returnsObstacle = footprint(returns);
+export const clerkMat = [clerk.x - 0.42, clerk.x + 0.42, clerk.z - 0.98, clerk.z + 0.98];
 export const shopObstacles = [
   [door.x - 0.25, door.x + 0.25, -8, door.z - door.half + 0.25],
   [door.x - 0.25, door.x + 0.25, door.z + door.half - 0.25, 8],
   [shop.left, shop.right, -8, shop.back + 0.25],
-  ...tables.map(footprint),
+  ...tables.map(t => t === returns ? returnsObstacle : footprint(t)),
   binObstacle(storeBin),
   footprint(clerkChair),
   // Leave both ends of checkout open and keep a path alongside the cashier's bag.
-  [clerk.x - 0.42, clerk.x + 0.42, clerk.z - 0.98, clerk.z + 0.98],
+  clerkMat,
 ];
 
 export function nearDoor(p) {

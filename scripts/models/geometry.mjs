@@ -170,7 +170,7 @@ export function cap(triangles, plane, normal) {
 }
 
 // Keep each mesh in its assembled pose, with a local pivot for independent manipulation.
-export async function writeKit({ output, generator, extras, parts, origin, scale, vertexColors = false }) {
+export async function writeKit({ output, generator, extras, parts, origin, scale, vertexColors = false, simplify }) {
   await MeshoptEncoder.ready;
   const extensions = vertexColors ? [compression] : [compression, 'KHR_mesh_quantization'];
   // Buffer 0 holds the compressed bytes. Buffer 1 describes the decoded layout
@@ -224,7 +224,7 @@ export async function writeKit({ output, generator, extras, parts, origin, scale
     const unique = new Map();
     const points = [];
     const attributes = [];
-    const indices = verts.map(({ p, n, color }) => {
+    const indices = Uint32Array.from(verts, ({ p, n, color }) => {
       const attribute = vertexColors ? color : n;
       const key = keyAt(p, 1e6) + '|' + keyAt(attribute, 1e5);
       if (!unique.has(key)) {
@@ -238,16 +238,39 @@ export async function writeKit({ output, generator, extras, parts, origin, scale
     // Keep positions at full precision for saved decals, joints and picking.
     // Store normals as two 12-bit coordinates, decoded to normalized shorts.
     const count = points.length;
-    const position = writeAccessor(new Float32Array(points.flatMap(p => p.toArray())), 'VEC3', 5126, count, new Box3().setFromPoints(points));
+    const positions = new Float32Array(points.flatMap(p => p.toArray()));
     const vectors = new Float32Array(attributes);
+    const distant = simplify?.(indices, positions);
+    if (distant) {
+      // Order the display mesh for compression after simplification, so both
+      // levels keep their original triangles and share one set of vertices.
+      const [remap] = MeshoptEncoder.reorderMesh(indices, true, true);
+      const stride = vectors.length / count;
+      for (let i = 0; i < count; i++) {
+        points[i].toArray(positions, remap[i] * 3);
+        for (let j = 0; j < stride; j++) vectors[remap[i] * stride + j] = attributes[i * stride + j];
+      }
+      for (let i = 0; i < distant.length; i++) distant[i] = remap[distant[i]];
+    }
+    const position = writeAccessor(positions, 'VEC3', 5126, count, new Box3().setFromPoints(points));
     const attribute = vertexColors ? writeAccessor(vectors, 'VEC3', 5126, count)
       : writeAccessor(MeshoptEncoder.encodeFilterOct(vectors, count, 8, 12), 'VEC3', 5122, count);
-    const indexData = points.length > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
-    const indexAccessor = writeAccessor(indexData, 'SCALAR', indexData.BYTES_PER_ELEMENT === 4 ? 5125 : 5123, indices.length);
     const channels = { POSITION: position, [vertexColors ? 'COLOR_0' : 'NORMAL']: attribute };
-    const mesh = kit.meshes.push({ name, primitives: [{ attributes: channels, indices: indexAccessor }] }) - 1;
-    const index = kit.nodes.push({ name, mesh, translation: pivot.sub(origin).divideScalar(scale).toArray() }) - 1;
-    kit.scenes[0].nodes.push(index);
+    const translation = pivot.sub(origin).divideScalar(scale).toArray();
+    function addMesh(scene, name, indices) {
+      const data = count > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+      const accessor = writeAccessor(data, 'SCALAR', count > 65535 ? 5125 : 5123, data.length);
+      const mesh = kit.meshes.push({ name, primitives: [{ attributes: channels, indices: accessor }] }) - 1;
+      const index = kit.nodes.push({ name, mesh, translation }) - 1;
+      scene.nodes.push(index);
+    }
+    addMesh(kit.scenes[0], name, indices);
+    // A second glTF scene shares all vertex data. Only the index buffers
+    // change for distant displays. Playable kits keep their single scene.
+    if (distant) {
+      kit.scenes[1] ??= { name: 'Distant', nodes: [] };
+      addMesh(kit.scenes[1], name + '-far', distant);
+    }
     console.log(name.padEnd(17), triangles.length, 'triangles');
   }
 

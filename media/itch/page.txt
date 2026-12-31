@@ -1,0 +1,105 @@
+TITLE
+Kito: Cozy Model Kit Simulator
+
+SHORT DESCRIPTION
+Build and paint model kits in a cozy 3D workshop. Ask the cat what to build next.
+
+SUGGESTED URL SLUG
+kito
+
+GENRE
+Simulation
+
+SUGGESTED TAGS
+cozy, relaxing, first-person, 3d, singleplayer, sandbox, building, painting, cars, airplanes
+
+DESCRIPTION
+Play Kito in your browser at https://kito.madebydap.com/
+
+The Sopwith Camel comes in 60 pieces. The cat has already claimed the best chair. The rest of the workshop is yours.
+
+Lift the lid, take out the manual and grab the orange cutters. Snip the parts free, line up the joints and snap them together. Follow the diagrams one step at a time, or build the wings first and figure out the rest as you go.
+
+Eight kits to build
+
+Start with a biplane, fit the twin exhausts on a Nissan Z Proto, or mount the space shuttle on the back of a Boeing 747.
+
+Dip your brush into a jar and paint one part at a time. Try a different finish, add stickers or build a second copy in a completely different color.
+
+Set your favorite build on a shelf, or take it to the white photo table and use the tripod camera to save a picture.
+
+Time for a break?
+
+Walk through the glass doors to browse the model shop. Pick up a hazelnut milkshake, chat with a visitor or ask the cat which kit to build next. The answer is always “meow meow.”
+
+Your first kit
+
+On desktop, move with WASD and drag to look around. Aim at the box on the green mat and press X to open it. Click or press E to pick things up. With the cutters in hand, drag down on a part to snip it free.
+
+On a touchscreen, play in landscape. Use the left stick to walk, swipe to aim and tap the action button.
+
+Progress saves in this browser. To switch devices, open Save files on the workshop laptop and export your collection.
+
+Credits
+Kito adapts these models for the workshop. Changes include separating kit parts, scaling props, optimizing geometry and textures, and animating characters.
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+Sopwith Camel by stealth86
+https://sketchfab.com/3d-models/sopwith-25ecc4a9887a44e79c282078db6f3275
+
+Nissan Z Proto by Lexyc16
+https://sketchfab.com/3d-models/nissan-z-proto-db9a5f7ae9d84a0fb01cac96afe3e69c
+
+Nissan Skyline R34 GT-R by Lexyc16
+https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c
+
+Messerschmitt Bf 109 by adamero33susuwu33
+https://sketchfab.com/3d-models/messershmit-bf-109-5ce084da6b1f4ebbbf4a26416ccffd3c
+
+Curtiss P40B by Javier Martín Hidalgo
+https://sketchfab.com/3d-models/curtiss-p40-airplane-341cc6469d804f0594b0a977272e4b3a
+
+Grumman F6F-5 Hellcat by manilov.ap
+https://sketchfab.com/3d-models/f6f-d64f29e7f1c144e6a0712ea12d83a91e
+
+Sukhoi Su-27 SM Flanker by manilov.ap
+https://sketchfab.com/3d-models/su27-1e4d5f1551a94e75b407bb5119fca8c2
+
+Space Shuttle & Nasa Transport by zairiq-zairiq-123-pixar-cars-bfdi
+https://sketchfab.com/3d-models/sca-shuttle-carrier-aircraft-nasa-747-boeing-ac50e8a37da14a1d9e59de4022ccc741
+
+Character_ Female by Elbolillo
+https://sketchfab.com/3d-models/character--female-32efcdf2d54a4e51b87dd7fb4c256004
+
+Character_ Female_01 by Elbolillo
+https://sketchfab.com/3d-models/character--female-01-557aeb7154c64354b27bb67d2417014e
+
+Character_ Male by Elbolillo
+https://sketchfab.com/3d-models/character--male-67368ece5a8d47e7aeffbe2253f6bdd5
+
+Character_ Male_01 by Elbolillo
+https://sketchfab.com/3d-models/character--male-01-4d6197eb065045648ba952baeed01341
+
+Mesas by Elbolillo
+https://sketchfab.com/3d-models/mesas-0a8e6b2533b74d4c95d505aa0c04f273
+
+Armchair by Elbolillo
+https://sketchfab.com/3d-models/armchair-675cc978e5d74bcea7ef28d13a63a3da
+
+Maquinas expendedoras by Elbolillo
+https://sketchfab.com/3d-models/maquinas-expendedoras-dd2d5c0ede1e49738b616b1c6b6e8c25
+
+Survival PSX by Elbolillo
+https://sketchfab.com/3d-models/survival-psx-6e6b12cbcd864d8a949c5334bc473b55
+
+PSX-Styled Cat by monke
+https://sketchfab.com/3d-models/psx-styled-cat-0a735322f91c4c4c85981ba28ed59d48
+
+Cardboard Box – PSX Style by Claudjr96
+https://sketchfab.com/3d-models/cardboard-box-psx-style-e8e936db3531424ca27da68ae43385f8
+
+Apple MacBook Pro A1708 by SCD PERFORMANCE™
+https://sketchfab.com/3d-models/apple-macbook-pro-a1708tm-ab76d536f0b943648b7e758ce9301b90
+
+Red Brick 03 by Rob Tuytel, Poly Haven (CC0)
+https://polyhaven.com/a/red_brick_03

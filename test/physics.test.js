@@ -202,8 +202,7 @@ test('discarded contents stay out of the open box even when it spills', () => {
   assert.ok(box.open);
   assert.equal(box.inside, undefined);
   assert.deepEqual(unpackRemaining(entry, home, layout), {});
-  assert.equal(room.find(o => o.key === 'brushes:0').tool, null);
-  assert.equal(room.find(o => o.key === 'brushes:1').tool, 'brush:1');
+  assert.deepEqual(room.find(o => o.type === 'brushes').tools, ['brush:1']);
 });
 
 const branch = { ...model, partIds: ['a', 'b', 'c', 'd'],

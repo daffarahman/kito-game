@@ -73,9 +73,15 @@ test('the workshop has its own accessible camp and its visitors return to rest t
   for (let i=0; i<1500; i++) {
     tour.step(0.1, spawn, room);
     for (const p of pair) {
-      assert.ok(p.x < shop.left && clear(p));
+      assert.ok(p.x < shop.left);
+      if (!clear(p)) {
+        assert.ok(p.tentProgress > 0 && p.stop.shelter);
+        const { entrance, x, z } = p.stop;
+        assert.ok(Math.abs(Math.hypot(p.x - x, p.z - z) + Math.hypot(p.x - entrance.x, p.z - entrance.z)
+          - Math.hypot(x - entrance.x, z - entrance.z)) < 0.001);
+      }
       if (p.speed > 0.3) away.add(p);
-      if (away.has(p) && p.rest > 0.95 && workshopCamp.mats.some(m => Math.hypot(p.x-m.x, p.z-m.z) < 0.03)) returned.add(p);
+      if (away.has(p) && p.rest > 0.95 && p.stop?.mat && Math.hypot(p.x-p.stop.x, p.z-p.stop.z) < 0.03) returned.add(p);
     }
   }
   assert.equal(returned.size, 2);
@@ -129,7 +135,7 @@ test('a greeting resets the three-minute nap timer and wakes the cashier on his 
   tour.greet({ x: 16, z: clerk.z });
   advance(3);
   assert.ok(!tour.cashierAsleep && !attendant.rest && !attendant.sleep);
-  assert.equal(findTarget(front, zones).control.action, 'Say hi');
+  assert.equal(findTarget(front, zones).control.action, 'Talk to cashier');
   assert.equal(attendant.x, clerk.x);
   assert.equal(attendant.z, clerk.z);
 });

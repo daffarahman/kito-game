@@ -18,7 +18,7 @@
 .update-notice div { flex: 1 1 220px; }
 .update-notice span { display: block; color: #dedee0; font-size: 19px; }
 .update-notice button { padding: 0 10px; font-size: 22px; }
-.update-notice button:last-child { background: var(--gold); color: var(--ink); }
+.update-notice button:last-child { background: var(--gold); color: #000; border: 2px solid #000; }
 .update-notice button:last-child:hover { background: #ffdf8a; }
 @media (max-width: 492px) {
   .update-notice div { flex-basis: 100%; }

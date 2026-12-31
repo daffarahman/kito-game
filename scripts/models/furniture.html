@@ -1,0 +1,82 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Kito furniture previews</title>
+<canvas></canvas>
+<a download="furniture.webp">Save furniture.webp</a>
+<script type="module">
+import * as THREE from 'three';
+import { modelLoader } from '../../src/render/modelLoader.js';
+import { furniture } from '../../src/economy.js';
+import { fixtures } from '../../src/room/fixtures.js';
+import { drawBin, drawLamp, drawMat, drawStations } from '../../src/room/furniture.js';
+import { wallPrint } from '../../src/room/workshopWalls.js';
+import { bin, origins, printIds } from '../../src/room/navigation.js';
+import { mat, samples } from '../../src/room/surfaces.js';
+import workshop from '../../src/assets/textures/workshop.webp';
+import prints from '../../src/assets/textures/chalkboards.webp';
+
+const sources = await Promise.all(['tables','vending','camping','tent','seating','decor'].map(async name => {
+  const { scene } = await modelLoader.loadAsync('/models/room/' + name + '.glb');
+  const nodes = {};
+  scene.traverse(n => { nodes[n.name] = n; });
+  return { scene, nodes };
+}));
+const canvas = document.querySelector('canvas');
+const tileWidth = 112, tileHeight = 84;
+canvas.width = tileWidth * 4;
+canvas.height = Math.ceil(furniture.length / 4) * tileHeight;
+const sheet = await new THREE.TextureLoader().loadAsync(prints);
+const atlas = await new THREE.TextureLoader().loadAsync(workshop);
+const ctx = canvas.getContext('2d');
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(320, 240);
+for (const [index, f] of furniture.entries()) {
+  const slot = f.slots.includes('north1') ? 'north1' : f.slots[0];
+  const origin = origins[slot];
+  const group = new THREE.Group();
+  function put(geometry, xyz, rotation, color, map) {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color, map: map ?? null,
+      alphaTest: map?.userData.cutout ?? 0, flatShading: true, side: THREE.DoubleSide }));
+    mesh.position.fromArray(xyz);
+    if (rotation) mesh.rotation.set(...rotation);
+    group.add(mesh);
+  }
+  const box = (x,y,z,w,h,d,c) => put(new THREE.BoxGeometry(w,h,d), [x,y,z], null, c);
+  const cylinder = (x,y,z,r,h,c,rot) => put(new THREE.CylinderGeometry(r,r,h,8), [x,y,z], rot, c);
+  const noop = () => {};
+  const room = { [slot]: f.id };
+  if (f.id === 'bin') drawBin(put, bin);
+  else if (f.id === 'mat') drawMat(put, mat(samples(atlas.image).laminate));
+  else if (f.id === 'lamp') drawLamp({put, box, cylinder, contact: noop});
+  else if (printIds.includes(slot)) wallPrint(put, sheet, printIds.indexOf(slot), origins[slot]);
+  else if (['shelf', 'display', 'photo'].includes(slot)) drawStations(room, { put, box, cylinder, contact: noop, panel: noop });
+  else {
+    let selected;
+    fixtures(sources, (shape, xyz, ...args) => {
+      if (!selected) return;
+      // Leave the camp accessories out of the tent thumbnail.
+      if (slot === 'tent' && Math.hypot(origin.x - xyz[0], origin.z - xyz[2]) > 0.35) return;
+      put(shape, xyz, ...args);
+    }, [], noop, room, key => { selected = key === slot; });
+  }
+  const scene = new THREE.Scene();
+  const light = new THREE.DirectionalLight(0xfff4e0, 2.35);
+  light.position.set(-3, 5, 4);
+  scene.add(group, new THREE.HemisphereLight(0xfffaf4, 0xc0bcb0, 1.92), light);
+  const bounds = new THREE.Box3().setFromObject(group, true);
+  const target = bounds.getCenter(new THREE.Vector3());
+  const camera = new THREE.OrthographicCamera(-4,4,3,-3,0.01,60);
+  const angle = printIds.includes(slot) ? 0 : slot === 'corner' ? 2.4 : slot === 'tent' ? Math.PI + 0.55 : (origin?.yaw ?? 0) + 0.53;
+  camera.position.copy(target).add(new THREE.Vector3(8*Math.sin(angle), printIds.includes(slot) ? 0 : f.id === 'mat' || slot === 'bag1' ? 8 : 3.8, 8*Math.cos(angle)));
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+  const frame = bounds.applyMatrix4(camera.matrixWorldInverse).getSize(new THREE.Vector3());
+  camera.zoom = 0.96 * Math.min(8/frame.x,6/frame.y);
+  camera.updateProjectionMatrix();
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement, (index%4)*tileWidth, Math.floor(index/4)*tileHeight, tileWidth, tileHeight);
+  group.traverse(n => { if (n.isMesh) { n.geometry.dispose(); n.material.dispose(); n.material.map?.dispose(); } });
+}
+renderer.dispose();
+document.querySelector('a').href = canvas.toDataURL('image/webp', 0.76);
+</script>

@@ -1,0 +1,32 @@
+KITO   /   UPLOAD NOTES
+
+Open preview.html locally to review the layout, copy the page fields and play the video.
+
+ITCH.IO
+Use page.txt for the individual project fields. The description in description.html.txt is the same copy with links and formatting for the itch.io HTML editor. Use one version of the description.
+
+Cover    cover.png    630 × 500
+Banner   banner.png   1920 × 600, displayed at 960 × 300
+Gallery  Six PNGs in screenshots/, each 1920 × 1080, in numerical order
+
+Use the banner in Edit theme. The cover belongs in the project editor. Suggested colors are #0E191C for the background, #192A28 for the panel, #F9F6EA for text and #FFCB53 for links.
+
+The description links to the web game at https://kito.madebydap.com/
+This folder contains promotional materials. Keep it separate from the game build.
+
+Suggested gallery captions
+1. Painting the top wing of a Sopwith Camel with a vermilion brush
+2. A yellow Nissan Z Proto and a blue Skyline GT-R with their kit boxes
+3. Cutting a nose panel from the plastic frame
+4. A visitor carrying an aircraft kit in the shop
+5. Asking the cat on the yellow armchair which kit to build next
+6. A finished blue and yellow Bf 109 on the photo table
+
+YOUTUBE
+trailer.mp4 is 27 seconds, landscape, 1920 × 1080 at 30 fps, H.264 with stereo AAC. youtube-thumbnail.jpg is an optional thumbnail taken from the trailer. youtube.txt includes the title, description and attribution. Once the video is on YouTube, its watch URL goes in the itch.io trailer field.
+
+PRODUCTION NOTES
+The images and footage use the local Kito build with staged in-game objects, camera moves and the existing Kito logo. Only the end card adds a message to the trailer. The music was generated with OpenAI Sound. For the generative AI section, the project’s texture notes also identify generated black stone and chalkboard artwork. Check other game assets against your project records before submitting that section.
+
+Itch.io project editor guide
+https://itch.io/docs/creators/getting-started

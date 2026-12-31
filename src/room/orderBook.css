@@ -1,0 +1,166 @@
+.order-book {
+  --inset: clamp(16px, 3vw, 32px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  width: min(760px, 94vw);
+  max-height: 90dvh;
+  color: white;
+  background: rgb(0 0 0 / 88%);
+  font-size: clamp(20px, 2vw, 25px);
+  font-variant-numeric: tabular-nums;
+}
+.order-book[open] { display: flex; flex-direction: column; }
+.order-book::backdrop { background: #0003; }
+.order-book header, .order-book nav, .order-line, .client-build {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.order-book header { padding: 16px var(--inset) 4px; }
+.order-book h2 { flex: 1; font-size: 1.6em; }
+.order-book header b { font-size: 1.3em; }
+.order-book header button { display: grid; width: 44px; place-items: center; margin-right: -8px; }
+.order-book nav { padding-inline: var(--inset); gap: clamp(12px, 3vw, 32px); flex-wrap: wrap; }
+.order-book nav button { border-bottom: 2px solid transparent; }
+.order-book nav button[aria-pressed=true] { color: var(--gold); border-color: currentColor; }
+.order-book section {
+  overflow-y: auto;
+  padding: 16px var(--inset) 24px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #fff6 transparent;
+}
+.order-book p, .order-book small { line-height: 1.12; color: #fffc; font-size: .9em; }
+.order-book p { margin-bottom: 16px; }
+.order-book small { display: block; margin-top: 4px; }
+.order-book b, .order-book summary, .order-line button:enabled { color: var(--gold); }
+.order-book summary { cursor: pointer; padding: 12px 0; }
+.order-line { padding: 8px 0; }
+.order-line + .order-line { border-top: 1px solid #fff2; }
+.order-line > div, .client-build > div:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.order-line button { min-width: 92px; padding: 4px 12px; background: #fff1; }
+.order-colors {
+  display: grid;
+  width: min(100%, 188px);
+  grid-template-columns: repeat(8, minmax(0, 18px));
+  gap: 4px;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #fff1cf;
+}
+.order-colors span { aspect-ratio: 1; border-radius: 50%; border: 2px solid black; }
+.order-book button:disabled { opacity: 1; color: #fffa; }
+.order-book button:enabled:is(:hover, :focus-visible) { color: var(--gold); }
+.order-book section button:enabled:is(:hover, :focus-visible) { background: #fff2; }
+.order-line > div.order-options { display: grid; gap: 4px; flex: none; }
+.order-preview {
+  background: url('../assets/textures/furniture.webp') no-repeat;
+  width: clamp(56px, 10vw, 96px);
+  aspect-ratio: 4 / 3;
+  flex-shrink: 0;
+}
+
+.order-book:has(.client-build) { width: min(876px, 94vw); }
+.current-job, .client-build { border-bottom: 1px solid #fff3; padding-bottom: 16px; margin-bottom: 16px; }
+.client-build { gap: 4%; }
+.client-heading { margin-bottom: 12px; }
+.client-build h3 { font-size: 1.4em; line-height: .98; text-wrap: balance; }
+.client-build .order-line { gap: 8px; }
+.client-build .order-line button { white-space: nowrap; min-width: 5.25em; }
+.client-build .order-line small { font-size: .84em; }
+
+/* A kit lid and two folded edges, printed like the cartons on the shop rack. */
+.client-box {
+  container-type: inline-size;
+  width: 41%;
+  perspective: 920px;
+  user-select: none;
+}
+.carton {
+  position: relative;
+  width: 90%;
+  aspect-ratio: 8 / 5;
+  margin: 3% 0 10% 2%;
+  font: 600 5.4cqw/1 Fredoka, sans-serif;
+  transform-style: preserve-3d;
+  transform: rotateZ(-2deg) rotateX(24deg) rotateY(-16deg);
+}
+.carton-lid { height: 100%; background: white; }
+.carton-lid > span { display: block; height: 20%; padding: 2% 0 0 22%; }
+.carton-lid > span span { display: block; font-size: .56em; font-weight: 400; margin-top: 1%; }
+.carton-lid img { display: block; width: 100%; height: 80%; object-fit: cover; object-position: bottom; }
+.carton-lid::before {
+  content: '';
+  position: absolute;
+  background: currentColor;
+  mask: url('../assets/brand/kito.svg') no-repeat center / contain;
+  width: 16%;
+  height: 20%;
+  left: 2%;
+}
+.carton-edge, .carton::before {
+  position: absolute;
+  transform-origin: 0 0;
+  background: #bbb;
+}
+.carton-edge {
+  width: 100%;
+  height: 35.2%;
+  padding: 5% 4%;
+  font-size: 1.4em;
+  top: 100%;
+  transform: rotateX(-90deg);
+  border-bottom: 2cqw solid #999;
+}
+.carton::before {
+  content: '';
+  left: 100%;
+  width: 22%;
+  height: 100%;
+  background: #999;
+  box-sizing: border-box;
+  border-right: 2cqw solid #888;
+  transform: rotateY(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .carton { animation: lift-carton .22s ease-out; }
+  @keyframes lift-carton { from { translate: 0 8px; rotate: 2deg; } }
+}
+.order-kits { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 16px; }
+.order-kits button { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.order-kits img { aspect-ratio: 2; object-fit: cover; object-position: bottom; }
+.order-kits img { width: 100%; margin-bottom: 4px; }
+.order-kits strong { flex: 1; font-size: .95em; color: white; }
+.order-kits small { display: flex; justify-content: space-between; width: 100%; font-size: .8em; }
+.order-kits button:disabled b { color: #fffb; }
+.order-kits button:enabled:is(:hover, :focus-visible) strong { color: var(--gold); }
+@media (max-width: 680px) {
+  .order-kits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .order-line, .order-book header { gap: 8px; }
+  .order-line button { min-width: 68px; padding-inline: 8px; }
+  .order-book nav { font-size: 18px; row-gap: 0; }
+  .client-box { width: 35%; }
+}
+@media (max-width: 560px) {
+  .client-build { flex-direction: column; align-items: stretch; gap: 12px; }
+  .client-box { align-self: center; width: min(74%, 250px); }
+}
+@media (max-width: 460px) {
+  .order-book nav { justify-content: space-between; gap: 8px; }
+  .order-line:has(button + button) { flex-wrap: wrap; }
+  .order-line:has(button + button) > div { flex-basis: 100%; }
+}
+@media (max-height: 490px) {
+  .order-book { max-height: 96dvh; }
+  .order-book header { padding-block: 0; }
+  .order-book h2 { font-size: 1.25em; }
+  .order-book section { padding-block: 8px; }
+  .order-book nav button { min-height: 36px; }
+  .client-heading { margin-bottom: 4px; }
+  .client-build h3 { font-size: 1.18em; }
+  .client-build .order-line { padding-block: 2px; }
+  .client-build .order-line small { margin-top: 0; }
+  .client-box { width: 32%; }
+}

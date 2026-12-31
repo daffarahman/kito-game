@@ -14,12 +14,20 @@
     <meta property="og:description" content="Explore a first-person hobby room and assemble eight model kits." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://kito.madebydap.com/" />
-    <link rel="icon" type="image/png" sizes="64x64" href="/kito-favicon-turquoise.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/kito-04-turquoise-180.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/kito-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Kito: Cozy Model Kit Simulator</title>
   </head>
   <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <filter id="ink-outline" x="-50%" y="-50%" width="200%" height="300%">
+          <feMorphology in="SourceAlpha" operator="dilate" radius="1" result="edge" />
+          <feMerge><feMergeNode in="edge" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

@@ -1,22 +1,18 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { drawKitCover } from '../kitCover.js';
-import logo from '../assets/brand/kito.svg';
+import { kitInfo } from '../kitCover.js';
 import { createManualDiagrams } from './manualDiagrams.js';
-import './manual.css';
+import './manualBook.css';
 
 function ManualCover({ model }) {
-  const cover = useRef(null);
-  useEffect(() => {
-    const art = new Image(), mark = new Image();
-    art.src = model.cover;
-    mark.src = logo;
-    let active = true;
-    Promise.all([art.decode(), mark.decode()]).then(() => {
-      if (active) drawKitCover(cover.current, model, art, mark);
-    }).catch(() => { /* Keep the kit name visible if the artwork is unavailable. */ });
-    return () => { active = false; };
-  }, [model]);
-  return <canvas ref={cover} width="800" height="500" aria-hidden="true" />;
+  const { number, title, parts, focus } = kitInfo(model);
+  return <div className="manual-cover">
+    <header>Assembly manual <span>{number}</span></header>
+    <div className="manual-art">
+      <img src={model.cover} alt="" style={{ objectPosition: focus + '% bottom' }} />
+    </div>
+    <strong>{title}</strong>
+    <span>{parts}</span>
+  </div>;
 }
 
 function Diagram({ diagrams, step }) {
@@ -34,11 +30,7 @@ function Page({ side, step, model, diagrams, parts, number }) {
   if (step < -1) return null;
   return (
     <div className={`manual-page ${side}`}>
-      {step === -1 ? <div className="manual-cover">
-        <strong>MANUAL BOOK</strong>
-        <ManualCover model={model} />
-        <span>{model.name}</span>
-      </div> : <>
+      {step === -1 ? <ManualCover model={model} /> : <>
         <Diagram diagrams={diagrams} step={step} />
         <div className="manual-imprint">
           <strong>{parts.join(' + ')}</strong>
@@ -181,7 +173,7 @@ export default function ManualBook({ model, codes, assets, spread, onSpreadChang
   }).join(', ');
 
   return (
-    <aside className="manual" aria-label="Manual Book" data-expanded={expanded}
+    <aside className="manual" aria-label="Assembly manual" data-expanded={expanded}
       onKeyDown={(event) => {
         if (expanded && event.key === 'Escape') {
           event.preventDefault();

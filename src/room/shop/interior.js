@@ -1,7 +1,8 @@
 import { compactDisplays, openRacks } from './displays.js';
-import { books, clerk, counter, door, featureRack, gallery, kitchen, machines, miniRack, paintRack,
-  rack, returns, shop, specialtyRacks, vending } from './layout.js';
-import { checkoutLogo, chalk, department, finishes, charcoal, ink, marquee, graphite, texture } from './prints.js';
+import { books, clerk, counter, door, featureRack, gallery, kitchen, machines, milkshakeMachine, miniRack, paintRack,
+  rack, shop, specialtyRacks, streetDoor, urnX, vending } from './layout.js';
+import { milkLogo } from './milkshake.js';
+import { checkoutLogo, chalk, department, drinkLogo, finishes, charcoal, ink, marquee, graphite, texture, wallBanner } from './prints.js';
 
 const faceLeft = [0, -Math.PI / 2, 0], faceRight = [0, Math.PI / 2, 0], reverse = [0, Math.PI, 0];
 const flat = [-Math.PI / 2, 0, 0], white = '#ffffff';
@@ -17,12 +18,35 @@ function storefront({ trim, shopWall }) {
   trim(x, height, z, 0.32, 0.14, half * 2 + 0.1, ink);
 }
 
-function refreshments({ box, panel, trim, cylinder, contact }, art) {
+function shakeDispenser({ box, panel, trim, cylinder }) {
+  const { x, z, w, d, y, h } = milkshakeMachine;
+  const front = z - d / 2, top = y + h / 2;
+  const cream = '#ffe5b8', red = '#a7381c', chrome = '#c6cdcb';
+  // Leave a real opening between the nozzle and the slotted drip tray.
+  box(x, y, z + 0.15, w, h, d - 0.3, red);
+  box(x, top - 0.24, front + 0.15, w, 0.48, 0.3, cream);
+  box(x, kitchen.top + 0.04, z - 0.02, w, 0.08, d + 0.04, red);
+  for (const side of [-1, 1]) {
+    box(x + side * (w / 2 - 0.04), y - 0.2, front + 0.16, 0.08, 0.52, 0.28, cream);
+    for (let i = 0; i < 4; i++) trim(x + side * 0.244, 1.524 + i * 0.022, front - 0.004, 0.162, 0.011, 0.01, ink);
+  }
+  trim(x, top - 0.046, z, w + 0.024, 0.075, d + 0.024, red);
+  const sign = milkLogo();
+  sign.userData.lettering = true;
+  panel(sign, x, 1.722, front - 0.006, 0.338, 0.338, reverse, false);
+  trim(x, 1.22, front + 0.29, 0.654, 0.48, 0.025, graphite);
+  trim(x, 0.993, front + 0.115, 0.64, 0.026, 0.292, ink);
+  for (let i = -7; i <= 7; i++) trim(x + i * 0.04, 1.01, front + 0.115, 0.021, 0.012, 0.266, chrome);
+  cylinder(x, 1.471, front + 0.093, 0.082, 0.064, ink, null, 16);
+  cylinder(x, 1.409, front + 0.093, 0.04, 0.064, chrome, null, 12);
+  trim(x, 1.479, front - 0.068, 0.036, 0.038, 0.222, chrome);
+  cylinder(x, 1.507, front - 0.17, 0.042, 0.174, red, [0, 0, Math.PI / 2], 12);
+}
+
+function refreshments(tools, art) {
+  const { box, panel, trim, cylinder, contact } = tools;
   const { x, z, w, d } = kitchen;
-  const logos = Array.from({ length: 2 }, (_, i) => texture(128, 128, c => {
-    const s = art.products.width / 2;
-    c.drawImage(art.products, s * (i % 2), s * (i >> 1), s, s, 0, 0, 128, 128);
-  }));
+  const logos = [0, 1].map(i => texture(192, 192, c => drinkLogo(c, art.products, i, 0, 0, 192, 192)));
   contact(x, 0, z, w * 1.39, d * 2.4);
   for (const { product, x: px, y, z: pz, w: width, h, d: depth } of machines.slice(0, 2)) {
     const front = pz - depth / 2;
@@ -33,43 +57,46 @@ function refreshments({ box, panel, trim, cylinder, contact }, art) {
     panel(logos[product], px, y + 0.21, front - 0.009, 0.37, 0.37, reverse, false);
     for (const s of [-1, 1]) trim(px + s * 0.3, 1.51, front - 0.016, 0.08, 0.047, 0.05, s < 0 ? '#b8b8b8' : chalk);
   }
-  // Stainless hot water urn and take-out cup stack.
-  cylinder(13.13, 1.13, 7.67, 0.195, 0.46, '#ababab', null, 12);
-  cylinder(13.13, 1.385, 7.67, 0.21, 0.05, ink);
-  trim(13.13, 1.08, 7.47, 0.07, 0.085, 0.13, ink);
-  for (const s of [-1, 1]) {
-    cylinder(13.13 + s * 0.45, 1.12, 7.67, 0.107, 0.44, chalk, null, 10);
-    for (let i = 0; i < 5; i++) trim(13.13 + s * 0.45, 1.02 + i * 0.07, 7.562, 0.14, 0.012, 0.01, graphite);
-  }
+  shakeDispenser(tools);
+  // Leave the worktop in front of the urn clear for player-placed drinks.
+  cylinder(urnX, 1.13, 7.67, 0.195, 0.46, '#ababab', null, 12);
+  cylinder(urnX, 1.385, 7.67, 0.21, 0.05, ink);
+  trim(urnX, 1.08, 7.47, 0.07, 0.085, 0.13, ink);
   contact(vending.x, 0, vending.z, vending.w * 1.35, vending.d * 1.62);
-  panel(department('Noodles & Coffee'), 12.5, 2.78, 7.969, 4.9, 0.74, reverse, false);
+  panel(wallBanner('Noodles, Shakes & Coffee'), x, 2.56, 7.969, w, 0.74, reverse, false);
 }
 
 export function buildShop(tools, art) {
-  const { panel, box, trim, contact, diffuser, shopWall } = tools;
+  const { panel, box, trim, contact, pendant, shopWall } = tools;
   const { laminate, ceiling, enamel } = finishes();
   storefront(tools);
   panel(marquee(art.wordmark), door.x - 0.09, door.height + 0.43, door.z, 4.34, 0.644, faceLeft, false);
   const h = shop.height;
   panel(ceiling, 14, h, 1, 12, 14, [Math.PI / 2, 0, 0], false);
   shopWall(14, 0, -6, 0, 12, h, { lamps: [[-1.6, 3.04], [1.6, 3.04], [5.07, 3.04]] });
-  shopWall(14, 0, 8, Math.PI, 12, h, { lamps: [[-4.72, 3], [-1.26, 3], [3.86, 3]] });
+  const { x: center, z: front, half, height } = streetDoor;
+  shopWall(center, 0, front, Math.PI, shop.right - shop.left, h, {
+    lamps: [[-3.62, 3.2], [0, 3.35], [3.86, 3]], entrance: { center: 0, half, height },
+  });
+  // Recess both tracks into the masonry, clear of the counter and its machines.
+  for (const s of [-1, 1]) trim(center + s * half, height / 2, front, 0.11, height, 0.24, ink);
+  trim(center, height, front, half * 2 + 0.26, 0.17, 0.32, charcoal);
+  trim(center, 0.009, front, half * 2, 0.018, 0.22, graphite);
   shopWall(shop.right, 0, 1, faceLeft[1], 14, h, {
     lamps: [[-6.1,2.71],[-3.62,2.74],[-0.05,2.89],[4.17,2.84],[6.2,2.59]],
   });
   for (const x of [11.8, 15.88]) {
-    trim(x, 3.6, 1, 0.13, 0.26, 14, charcoal);
-    for (const z of [-3.24, 1.8, 5.7]) diffuser(x, 3.43, z, 0.62, 2.41);
+    for (const z of [-3.24, 1.8, 5.7]) pendant(x, 2.9, z, h);
   }
 
   openRacks(tools, enamel);
   for (const section of specialtyRacks) {
     const { x, w, side, title } = section;
     const wall = side > 0 ? shop.back : shop.front;
-    panel(department(title), x, 2.48, wall + side * 0.02, w, 0.5, side > 0 ? null : reverse, false);
+    panel(wallBanner(title), x, 2.48, wall + side * 0.02, w, 0.5, side > 0 ? null : reverse, false);
   }
   const paintFront = paintRack.x + 0.04;
-  panel(department('Paint Kits'), paintFront, 2.48, paintRack.z, 3.32, 0.55, faceRight, false);
+  panel(wallBanner('Paint Kits'), paintFront, 2.48, paintRack.z, 3.32, 0.55, faceRight, false);
   // A projecting sign faces the entrance. The cartons themselves are movable stock.
   aisle(9.68, 2.93, paintRack.z + paintRack.d / 2, 'Paint Kits');
   const runway = texture(128, 128, (c, w, h) => {
@@ -85,7 +112,7 @@ export function buildShop(tools, art) {
     if (y === gallery.levels[0]) contact(x, y + 0.001, gallery.z + 0.28, 0.55, 0.46);
     else contact(x, y + 0.001, gallery.z, 0.86, 0.75);
   }
-  // Only the suspended signs have a solid black backing. Both faces read outwards.
+  // Suspended signs already have a physical backing. Both faces read outwards.
   function aisle(x, y, z, title, alongZ = false) {
     const map = department(title);
     const width = alongZ ? 2.12 : 2.84, height = alongZ ? 0.41 : 0.48;
@@ -102,7 +129,7 @@ export function buildShop(tools, art) {
   aisle(miniRack.x, 2.45, miniRack.z, 'Kito Minis');
   aisle(gallery.x, 2.46, gallery.z, 'Built Models');
   aisle(featureRack.x, 2.54, featureRack.z, 'Staff Picks');
-  panel(department('Books & Guides'), books.x, 2.56, -5.94, 3.51, 0.59, null, false);
+  panel(wallBanner('Books & Guides'), books.x, 2.48, shop.back + 0.02, 3.51, 0.5, null, false);
   const { x, z, w, d, top } = counter;
   box(x, 0.45, z, w - 0.09, 0.9, d - 0.09, charcoal);
   box(x, top - 0.05, z, w, 0.1, d, white, laminate);
@@ -111,7 +138,6 @@ export function buildShop(tools, art) {
   trim(x - 0.39, 0.19, z, 0.024, 0.047, 3.92, chalk);
   panel(checkoutLogo(art.wordmark), shop.right - 0.016, 2.49, clerk.z, 3.48, 1.16, faceLeft, false);
   aisle(16.34, 2.76, -0.09, 'Kito Camp', true);
-  contact(returns.x, 0, returns.z, returns.w + 0.6, returns.d + 0.86);
   refreshments(tools, art);
   compactDisplays(tools, enamel);
 }

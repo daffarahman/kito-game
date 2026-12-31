@@ -4,16 +4,15 @@ import { TextureLoader } from 'three';
 import { modelFrame, modelShape } from './fitting.js';
 import { FittedParts, RenderBoundary, useKitParts } from '../workbench/KitParts.jsx';
 import { restoreDecals } from '../workbench/restoreDecals.js';
-import { island } from './navigation.js';
+import { arrayAt, island, yawAt } from './navigation.js';
 import { useShop } from './shop/Merchandise.jsx';
 import { print, sign } from './surfaces.js';
 
-export function Print({ url, position, rotation, w, h, lit = false }) {
-  const map = useShop().covers.get(url);
-  return <mesh position={position} rotation={rotation} receiveShadow>
-    <planeGeometry args={[w, h]} />
-    <meshLambertMaterial map={map}
-      emissive={lit ? '#777777' : '#000000'} emissiveMap={lit ? map : null} />
+export function LidPrint({ url, position, rotation, w, h }) {
+  const { covers, lid } = useShop();
+  const map = covers.get(url);
+  return <mesh geometry={lid} position={position} rotation={rotation} scale={[w, h, 1]} receiveShadow>
+    <meshLambertMaterial map={map} emissive="#777777" emissiveMap={map} />
   </mesh>;
 }
 
@@ -27,11 +26,13 @@ export function Block({ size, color, map, position, ...props }) {
 
 export function Carton({ model, width = 0.68, highlight, ...props }) {
   const h = width / model.coverAspect;
-  const label = useShop().boxLabels.get(model.cover);
+  const { covers, carton } = useShop();
+  const map = covers.get(model.cover);
   return <group {...props}>
     <Block size={[width * 0.994, h * 0.993, width * 0.217]} color="#ffffff" />
-    <Block size={[width, h, width * 0.18]} map={label} position={[0, 0, width * 0.028]} />
-    <Print url={model.cover} position={[0, 0, width * 0.119]} w={width} h={h} lit />
+    <mesh geometry={carton} scale={[width, h, width * 0.18]} position={[0, -h / 2, width * 0.028]} castShadow receiveShadow>
+      <meshLambertMaterial map={map} emissive="#777777" emissiveMap={map} />
+    </mesh>
     {highlight && <mesh position={[0, 0, -0.001]}>
       <boxGeometry args={[width + 0.02, h + 0.02, width * 0.218]} />
       <meshBasicMaterial color="#ffffff" />
@@ -104,18 +105,18 @@ function Bin({ model, tray, index, count, selected }) {
   </group>;
 }
 
-export function Bins({ model, trays, active, holder }) {
-  return <group ref={holder} position={[island.bench, 0.876, -0.394]} rotation={[0.47, 0, 0]}>
+export function Bins({ model, trays, active, holder, mat }) {
+  return <group ref={holder} position={arrayAt('mat', mat, [island.bench, 0.876, -0.394])} rotation={[0.47, yawAt(mat), 0, 'YXZ']}>
     <Block position={[0, -0.022, 0]} size={[trays.length * 0.14 + 0.019, 0.032, 0.141]} color="#212429" />
     {trays.map((tray, index) => <Bin key={tray.letter} {...{ model, index, tray, count: trays.length }}
       selected={active === tray.letter} />)}
   </group>;
 }
 
-export function Plaque({ name, position, width = 0.498, active = false }) {
+export function Plaque({ name, position, yaw = 0, width = 0.498, active = false }) {
   const map = useMemo(() => active ? sign(name, '#fff', '#000') : sign(name, '#000', '#fff'), [name, active]);
   useEffect(() => () => map.dispose(), [map]);
-  return <mesh position={position}>
+  return <mesh position={position} rotation-y={yaw}>
     <planeGeometry args={[width, width * 0.135]} />
     <meshBasicMaterial map={map} />
   </mesh>;

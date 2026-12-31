@@ -93,7 +93,7 @@ export function PartDialog({ type, model, codes, kit, id, removal, assets, onClo
   const inspect = type === 'inspect';
   const reset = type === 'disassemble';
   const name = id && model.parts[id].name;
-  const title = reset ? 'Disassemble model?' : inspect ? codes[id] + ' · ' + name : 'Remove ' + name + '?';
+  const title = reset ? 'Disassemble model?' : inspect ? codes[id] + '  ' + name : 'Remove ' + name + '?';
   return (
     <dialog ref={ref} className="part-dialog" aria-labelledby="part-title"
       onCancel={onClose} onClick={(event) => { if (event.target === ref.current) onClose(); }}>

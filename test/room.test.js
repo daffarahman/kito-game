@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Ray, Vector3 } from 'three';
-import { collection, findTarget, halfRoom, island, photo, plinth, rackPosition, seats, shelfSwitches, spawn, targets, viewpoints, walk } from '../src/room/navigation.js';
+import { collection, findTarget, halfRoom, island, photo, plinth, rackPosition, roomObstacles, seats, shelfSwitches, spawn, targets, viewpoints, wakeSpot, walk } from '../src/room/navigation.js';
 import { paintAt } from '../src/room/furniture.js';
 
 function sight(p, aim) {
@@ -11,7 +11,17 @@ function sight(p, aim) {
   return new Ray(origin, direction);
 }
 
-test('the initial interaction is the workbench and each viewpoint faces its own station', () => {
+test('the opening corner faces the kit with a clear walk to the workbench', () => {
+  assert.ok(wakeSpot.x < -6 && wakeSpot.z > 6);
+  const box = new Vector3(island.bench, island.top + 0.09, 0.13);
+  assert.ok(sight(wakeSpot).distanceToPoint(box) < 0.4);
+  const player = { ...wakeSpot };
+  const blocks = roomObstacles({});
+  for (let i = 0; i < 84; i++) walk(player, 0, 1, 0.1, blocks);
+  assert.ok(Math.hypot(player.x - box.x, player.z - box.z) < 1.8);
+});
+
+test('the returning player faces the workbench and each viewpoint faces its own station', () => {
   const empty = targets([], []);
   assert.equal(findTarget(sight(spawn), empty)?.kind, 'bench');
   for (const [kind, view] of Object.entries(viewpoints)) {

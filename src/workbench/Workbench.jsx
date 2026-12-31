@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, us
 import { ChevronDown } from 'lucide-react';
 import { zoomKey } from '../render/zoom.js';
 import PhotoDialog from '../room/PhotoDialog.jsx';
-import { Panel } from '../room/Library.jsx';
+import { Panel } from '../ui/Panel.jsx';
 import Workbench3D from './Workbench3D.jsx';
 import ManualBook from './ManualBook.jsx';
 import PartsTray from './PartsTray.jsx';
@@ -427,7 +427,7 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
         <audio ref={snapAudio} src={partSnap} preload="auto" hidden />
       </div>
       {dialog === 'tools' ? <Panel title={item.name || model.name} close={() => setDialog(null)}>
-        <p>{kit.fitted.length} / {model.partIds.length} parts fitted</p>
+        <p>{kit.fitted.length} of {model.partIds.length} parts fitted</p>
         <p>Scroll over a detail or pinch to zoom. Right-drag or slide two fingers to pan.</p>
         <button className="room-button" onClick={() => { interaction.current?.reset(); setDialog(null); }}>Reset view</button>
         {navigator.vibrate && <button className="room-button" aria-pressed={vibrate} onClick={() => {

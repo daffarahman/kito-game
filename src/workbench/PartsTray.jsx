@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Columns3, Grid2X2 } from 'lucide-react';
 import { renderThumbnails } from './thumbnails.js';
-import './trays.css';
+import './partsTray.css';
 
 export default function PartsTray({ model, trays, codes, active, onTray, getScroll, saveScroll,
   kit, selected, assets, dragId, pick, start, drawer, onDrawer }) {
@@ -59,22 +59,22 @@ export default function PartsTray({ model, trays, codes, active, onTray, getScro
         <label className="tray-picker">
           <span>{active}</span> <ChevronDown size={16} aria-hidden="true" />
           <select aria-label="Choose tray" value={active} onChange={(event) => onTray(event.target.value)}>
-            {trays.map(({ letter, name }) => <option value={letter} key={letter}>{letter} · {name}</option>)}
+            {trays.map(({ letter, name }) => <option value={letter} key={letter}>{letter}  {name}</option>)}
           </select>
         </label>
         <strong>{tray.name}</strong>
-        <span className="tray-count" aria-label={`${count} of ${tray.ids.length} fitted`}>{count}/{tray.ids.length}</span>
+        <span className="tray-count" aria-label={`${count} of ${tray.ids.length} fitted`}>{count} of {tray.ids.length}</span>
         <button className="drawer-toggle" type="button" aria-label={drawer === 'grid' ? 'Show single row' : 'Expand tray'}
           aria-expanded={drawer === 'grid'} onClick={() => onDrawer(drawer === 'grid' ? 'compact' : 'grid')}>
           {drawer === 'grid' ? <Columns3 size={18} /> : <Grid2X2 size={18} />}
         </button>
       </header>
-      <div key={active} ref={list} role="group" aria-label={`Tray ${active} · ${tray.name}`}
+      <div key={active} ref={list} role="group" aria-label={`Tray ${active}  ${tray.name}`}
         className="rail-scroll part-scroll" onScroll={scroll}>
         {tray.ids.map((id) => {
           const isFitted = installed.has(id);
           const image = images[id];
-          const label = codes[id] + ' · ' + model.parts[id].name;
+          const label = codes[id] + '  ' + model.parts[id].name;
           return (
             <button type="button" key={id} className="part" data-part={id} data-fitted={isFitted || undefined}
               aria-label={isFitted ? label + ', fitted' : label} title={label}

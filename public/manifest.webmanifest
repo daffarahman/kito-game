@@ -10,8 +10,8 @@
   "background_color": "#292e2a",
   "theme_color": "#292e2a",
   "icons": [
-    { "src": "/kito-04-turquoise-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/kito-04-turquoise-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/kito-04-turquoise-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icons/kito-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/kito-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/kito-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

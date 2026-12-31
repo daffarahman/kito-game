@@ -3,7 +3,7 @@ import sharp from 'sharp';
 
 const folder = process.argv[2];
 const png = { adaptiveFiltering: true, compressionLevel: 9 };
-const icon = size => `public/kito-04-turquoise-${size}.png`;
+const icon = size => `public/icons/kito-${size}.png`;
 
 // Import the original game captures without changing their pixels. The round
 // layout has its own badge position for platforms that mask launcher icons.

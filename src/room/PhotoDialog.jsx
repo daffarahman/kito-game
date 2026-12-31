@@ -3,7 +3,7 @@ import { Camera, Download, Trash2 } from 'lucide-react';
 import './photoDialog.css';
 
 // The preview and the download use the very same PNG, even with a live camera.
-export default function PhotoDialog({ capture, filename, close }) {
+export default function PhotoDialog({ capture, filename, close, publish }) {
   const dialog = useRef(null);
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -48,6 +48,7 @@ export default function PhotoDialog({ capture, filename, close }) {
     <div className="photo-actions">
       {preview ? <>
         <button onClick={close}><Trash2 aria-hidden="true" />Scrap</button>
+        {publish && <button onClick={() => { publish(); close(); }}>Scale Monthly +$35</button>}
         <button ref={primary} onClick={download}><Download aria-hidden="true" />Download</button>
       </> : <>
         <button onClick={close}>No</button>

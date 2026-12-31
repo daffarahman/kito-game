@@ -1,15 +1,19 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
-import { Frustum, MathUtils, Matrix4, Ray, Sphere, Vector3 } from 'three';
+import { MathUtils, Ray, Sphere, Vector3 } from 'three';
 import { modelLoader } from '../../render/modelLoader.js';
+import { boxType } from '../../kitCover.js';
 import female from '../../../models/characters/female.glb?url';
 import male from '../../../models/characters/male.glb?url';
 import femaleAlt from '../../../models/characters/female-alt.glb?url';
 import maleAlt from '../../../models/characters/male-alt.glb?url';
 import { print, shade } from '../surfaces.js';
 import { boxHome } from '../sandbox.js';
-import { visitorHeight } from './seating.js';
+import { positionAt } from '../navigation.js';
+import { createRoomView } from '../visibility.js';
+import { seatsFor, tentRise, visitorHeight } from './seating.js';
 import catFile from '../../../models/characters/cat.glb?url';
+import { visitorWalls } from './routes.js';
 import { createCat } from './cat.js';
 import { createCatRig } from './catRig.js';
 import { createRig } from './rig.js';
@@ -22,7 +26,7 @@ import './visitors.css';
 const characters = [female, male, femaleAlt, maleAlt];
 useLoader.preload(modelLoader, characters);
 const point = new Vector3(), ray = new Ray();
-const view = new Frustum(), projection = new Matrix4(), bounds = new Sphere();
+const view = createRoomView(), bounds = new Sphere();
 
 function showBubble(el, speech, camera, size, physics) {
   if (!el) return;
@@ -68,7 +72,7 @@ function Refreshment({ person }) {
   });
   if (!order) return null;
   const { product, finished } = order;
-  const size = snackSize(product);
+  const size = snackSize(product, finished);
   return <group ref={group} visible={false}>
     <group position-y={-size[1] / 2}><Product object={{ size, product, open: true, empty: finished }} /></group>
     {product === 0 && <group ref={sticks}>
@@ -92,7 +96,7 @@ function Dozing({ person, tour }) {
     c.strokeStyle = '#132835';
     c.fillStyle = '#fff4cd';
     for (const [x, y, size] of [[6, 59, 16], [19, 45, 22], [36, 27, 29]]) {
-      c.font = 'italic 900 ' + size + 'px monospace';
+      c.font = '600 ' + size + 'px ' + boxType;
       c.strokeText('Z', x, y);
       c.fillText('Z', x, y);
     }
@@ -107,32 +111,38 @@ function Dozing({ person, tour }) {
   </sprite>;
 }
 
-export default function Visitors({ input, item, objects, carried, other, paused, idleFps }) {
+export default function Visitors({ input, item, objects, carried, other, paused, idleFps, placed, requests }) {
   const player = input.current;
   const invalidate = useThree(s => s.invalidate);
   const models = useLoader(modelLoader, characters);
   const catSource = useLoader(modelLoader, catFile);
   const tour = useMemo(() => createTour(Math.random, {
-    lift: object => player.physics.lift(object),
+    lift: (object, purchase) => player.physics.lift(object, purchase),
+    borrowed: key => player.physics.borrowed(key),
+    checkout: object => player.checkout(object),
+    returnStock: object => {
+      player.physics?.release(object.key);
+      player.physics?.reset(object.key, object.home, object.type === 'mini');
+    },
     release: (...args) => player.physics?.release(...args),
     tossSnack: (...args) => player.tossSnack(...args),
-  }, createCat()), [player]);
+  }, createCat(Math.random, seatsFor(placed), visitorWalls(placed)), placed), [player, placed]);
   const catRig = useMemo(() => createCatRig(catSource.scene, tour.cat), [catSource, tour]);
   const catNode = useRef(), catShadow = useRef();
   const rigs = useMemo(() => tour.people.map((p, i) =>
     createRig(models[p.clerk ? 3 : i % models.length].scene, p)), [tour, models]);
-  const room = useMemo(() => interests(objects, carried, other), [objects, carried, other]);
+  const room = useMemo(() => interests(objects, carried, other, placed), [objects, carried, other, placed]);
   const shadow = useMemo(shade, []);
   const nodes = useRef([]);
   useLayoutEffect(() => {
     const previous = player.seatedKit;
     player.seatedKit = null;
-    if (previous?.id !== item.id) return;
+    if (!item || previous?.id !== item.id) return;
     const more = item.kit.fitted.length > previous.kit.fitted.length;
     const painted = JSON.stringify(item.kit.paint) !== JSON.stringify(previous.kit.paint);
     if (more || painted) {
       const complete = item.kit.fitted.length === item.model.partIds.length;
-      tour.react(more ? (complete ? 'complete' : 'fit') : 'painted', { item }, boxHome);
+      tour.react(more ? (complete ? 'complete' : 'fit') : 'painted', { item }, positionAt('mat', placed.mat, boxHome));
     }
   }, [tour, player, item]);
   useLayoutEffect(() => {
@@ -143,6 +153,7 @@ export default function Visitors({ input, item, objects, carried, other, paused,
       tour.dropParcels();
       player.physics?.visitors([]);
       player.tour = null;
+      if (tour.invitation) requests.onInvite(null);
       if (player.bubble) player.bubble.hidden = true;
       for (const rig of rigs) rig.dispose();
       catRig.dispose();
@@ -156,16 +167,16 @@ export default function Visitors({ input, item, objects, carried, other, paused,
   }, [invalidate, paused, idleFps]);
   useFrame(({ camera, size }, delta) => {
     if (paused) return;
-    tour.step(Math.min(delta, 0.1), player.pose, room);
-    view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    tour.step(Math.min(delta, 0.1), player.pose, room, requests);
+    view.update(camera);
     tour.people.forEach((p, i) => {
       const node = nodes.current[i];
       // Keep navigation and collisions active, but skip offscreen bone work.
       bounds.center.set(p.x, p.height / 2, p.z);
       bounds.radius = p.height / 2 + 0.35;
-      node.visible = view.intersectsSphere(bounds);
+      node.visible = !p.outside && view.intersectsSphere(bounds);
       if (!node.visible) { p.visible = false; return; }
-      node.position.set(p.x, 0.035 * (p.rest || 0), p.z);
+      node.position.set(p.x, 0.035 * (p.rest || 0) + tentRise(p), p.z);
       node.rotation.y = p.yaw;
       if (p.camping || p.clerk) node.getObjectByName('contact').scale.y = 1 + 1.26 * p.sleep;
       point.set(p.x, visitorHeight(p) - 0.12, p.z);
@@ -176,12 +187,18 @@ export default function Visitors({ input, item, objects, carried, other, paused,
       if (node.visible) rigs[i].animate(tour.time, tour.speech?.person === p || (speaking && !p.sleep), speaking);
     });
     const { cat } = tour;
-    catNode.current.position.set(cat.x, cat.y, cat.z);
-    catNode.current.rotation.y = cat.yaw;
-    catShadow.current.visible = !cat.jump;
-    point.set(cat.x, cat.y + 0.32, cat.z).project(camera);
-    cat.visible = Math.abs(point.x) < 0.98 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1;
-    catRig.animate(tour.time);
+    bounds.center.set(cat.x, cat.y + 0.32, cat.z);
+    bounds.radius = 0.9;
+    catNode.current.visible = view.intersectsSphere(bounds);
+    cat.visible = false;
+    if (catNode.current.visible) {
+      catNode.current.position.set(cat.x, cat.y, cat.z);
+      catNode.current.rotation.y = cat.yaw;
+      catShadow.current.visible = !cat.jump;
+      point.copy(bounds.center).project(camera);
+      cat.visible = Math.abs(point.x) < 0.98 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1;
+      catRig.animate(tour.time);
+    }
     showBubble(player.bubble, tour.speech, camera, size, player.physics);
   });
   return <>

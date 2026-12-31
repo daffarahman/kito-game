@@ -1,0 +1,10 @@
+@import '@fontsource/newsreader/latin-600.css';
+
+/* Keep only the Latin weight axis in the offline install. */
+@font-face {
+  font-family: Fredoka;
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+  src: url('@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2') format('woff2');
+}

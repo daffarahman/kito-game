@@ -11,12 +11,18 @@ importers:
       '@dimforge/rapier3d':
         specifier: 0.19.3
         version: 0.19.3
+      '@fontsource-variable/fredoka':
+        specifier: 6.0.0
+        version: 6.0.0
       '@fontsource/barlow-semi-condensed':
         specifier: 6.0.1
         version: 6.0.1
       '@fontsource/jersey-10':
         specifier: 5.2.7
         version: 5.2.7
+      '@fontsource/newsreader':
+        specifier: 6.0.2
+        version: 6.0.2
       '@react-three/fiber':
         specifier: ^9.4.0
         version: 9.8.2(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.180.0)
@@ -297,11 +303,17 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@fontsource-variable/fredoka@6.0.0':
+    resolution: {integrity: sha512-QZaWCyfSs/bl+kb+txg5sSknBKN5kvmN/HOI4qBuzEBt+dLiaZa8pcNzpk6UB1KMCADozGAEHWBFidGniuFmIA==}
+
   '@fontsource/barlow-semi-condensed@6.0.1':
     resolution: {integrity: sha512-tbW/TEKQV400JHtHOIgYiCDXdItyPAUUfBImF1L2LgCkEgMR5HmhASmTAdqXP+Qrsju3yeP7qA/FZ0T4WqIvBw==}
 
   '@fontsource/jersey-10@5.2.7':
     resolution: {integrity: sha512-C/OBjfbMTK7O/u+Gc5aS2o5HnMXKj0/EyGRcQ4aVj8sd74EM8MN5GDpD7FcdjXGPbSHrzEo6iSdy8IEf6QVwIg==}
+
+  '@fontsource/newsreader@6.0.2':
+    resolution: {integrity: sha512-AWliUS9eWzQFO2iA8W7+kyIWA090QhMziZss0mvWs2iZktmPxYYNGpylZ0kVA2dTr+7nyTCZBCGsycG61UX4Kg==}
 
   '@gltf-transform/core@4.5.1':
     resolution: {integrity: sha512-OWgBYssKHKoXMIrMb2N20jXqWRnMP9HdtcTFQBEAJtz4P+OOxx5fozl5eAeK7nktIs5uDE/lu4NbkE5VCZaR9g==}
@@ -1301,9 +1313,13 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@fontsource-variable/fredoka@6.0.0': {}
+
   '@fontsource/barlow-semi-condensed@6.0.1': {}
 
   '@fontsource/jersey-10@5.2.7': {}
+
+  '@fontsource/newsreader@6.0.2': {}
 
   '@gltf-transform/core@4.5.1':
     dependencies:

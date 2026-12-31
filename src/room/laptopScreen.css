@@ -1,0 +1,269 @@
+/* projectLaptop maps this transparent surface to the model's 800 × 480 LCD.
+   Leave the printed top edge and dock clear. Empty space is still part of the room. */
+.laptop-ui.kit-dialog {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+  width: 800px;
+  height: 480px;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+  font: 400 20px/1.3 'Lucida Grande', 'Lucida Sans Unicode', 'Segoe UI', sans-serif;
+  color: white;
+  --gold: #1467ca;
+  --icon: 54px;
+  --target: 36px;
+  --selection: linear-gradient(#5a9afa, #105bd5);
+  --bevel: linear-gradient(#fff, #fafafa 45%, #e9e9e9 52%, #fafafa);
+  --rim: inset 0 1px #fff, 0 1px 1px #0002;
+}
+.laptop-desktop { position: absolute; inset: 16px 0 40px; }
+.laptop-app button { min-height: var(--target); }
+.laptop-app button:enabled:is(:hover, :focus-visible, [data-aim]) { color: inherit; }
+.laptop-app :focus-visible { outline-color: #168bff; outline-offset: -2px; }
+.laptop-app button:enabled:active { opacity: .78; }
+.desktop-clock {
+  position: absolute;
+  left: 118px;
+  top: 12px;
+  display: grid;
+  grid-template-columns: auto max(48px, var(--target));
+  grid-template-rows: repeat(2, max(44px, var(--target)));
+  background: linear-gradient(145deg, #342c32bd, #13131dcc);
+  color: #fff;
+  border-radius: 15px;
+  overflow: hidden;
+  box-shadow: inset 0 1px #fff5, 0 3px 10px #21191b44;
+  text-shadow: 0 1px 2px #0005;
+}
+.desktop-clock time {
+  grid-row: span 2;
+  display: grid;
+  align-content: center;
+  padding: 0 18px;
+  gap: 3px;
+  font-size: 35px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
+  white-space: nowrap;
+}
+.desktop-clock time span { font-size: 16px; font-weight: 600; }
+.desktop-clock button {
+  display: grid;
+  place-items: center;
+  background: #fff1;
+  border-left: 1px solid #fff3;
+}
+.desktop-clock button + button { border-top: 1px solid #fff3; }
+.desktop-clock button:is(:hover, :focus-visible, [data-aim]) { background: #fff3; }
+.desktop-clock svg { width: 23px; }
+
+/* Six equal cells on one transparent sheet. */
+[data-app=files] { --cell: 0% 0%; }
+[data-app=kit] { --cell: 50% 0%; }
+[data-app=paints] { --cell: 100% 0%; }
+[data-app=help] { --cell: 0% 100%; }
+[data-app=settings] { --cell: 50% 100%; }
+[data-app=kits] { --cell: 100% 100%; }
+.app-icon { background: url('../assets/brand/dock.webp') var(--cell) / 300% 200% no-repeat; }
+[data-app=trash] .app-icon, .app-icon[data-app=trash] {
+  background: url('../assets/brand/trash.svg') center / contain no-repeat;
+}
+
+.desktop-files {
+  position: absolute;
+  inset: 4px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  grid-auto-columns: 106px;
+  justify-content: space-between;
+}
+.desktop-files button {
+  display: grid;
+  grid-template-rows: var(--icon) auto;
+  align-content: center;
+  place-items: center;
+  gap: 2px;
+  font-size: max(14px, .8em);
+  font-weight: bold;
+  text-shadow: 0 1px 3px #000, 0 1px 2px #000;
+  border-radius: 6px;
+}
+.desktop-files button[data-app=trash] { grid-area: 4 / 2; }
+.desktop-files button > :last-child { padding: 0 5px; border-radius: 4px; }
+.desktop-files button:is(:hover, :focus-visible, [data-aim]) { background: #142a4655; }
+.desktop-files button:is([data-running=true], :focus-visible, [data-aim]) > :last-child {
+  background: var(--selection);
+  text-shadow: 0 1px 2px #0007;
+}
+.desktop-files .app-icon {
+  width: var(--icon);
+  height: var(--icon);
+  filter: drop-shadow(0 2px 2px #0005);
+}
+.tidy-icon, .logout-icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--icon) * .86);
+  aspect-ratio: 1;
+  border-radius: 22%;
+  background: linear-gradient(#99f3fb, #30addb 48%, #0182bf 50%, #0056b1);
+  box-shadow: inset 0 1px 2px #fff, inset 0 -3px 5px #00295988, 0 2px 4px #0006;
+}
+.logout-icon { background: linear-gradient(#ffafa2, #ff6453 48%, #e53b2c 50%, #b8251b); }
+.tidy-icon svg, .logout-icon svg { width: 71%; height: 71%; color: white; filter: drop-shadow(0 1px 1px #0005); }
+.desktop-cover {
+  display: flex;
+  align-items: end;
+  overflow: hidden;
+  width: var(--icon);
+  aspect-ratio: 1.45;
+  border: 2px solid white;
+  border-radius: 2px;
+  box-shadow: 0 2px 5px #0007;
+}
+.desktop-cover img { width: 100%; height: 125%; object-fit: cover; object-position: center bottom; }
+
+.laptop-window {
+  position: absolute;
+  pointer-events: auto;
+  inset: 12px max(112px, (100% - 620px) / 2);
+  border-radius: 8px;
+  background: #ededed;
+  color: #161616;
+  box-shadow: 0 18px 34px #0006, 0 0 0 1px #0006, 0 3px 8px #0003;
+  overflow: hidden;
+}
+.laptop-window:not([hidden]) { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.laptop-window[data-maximized=true] { inset: 0; border-radius: 0; }
+.window-bar {
+  position: relative;
+  background: linear-gradient(#f2f2f2, #c4c4c4);
+  border-top: 1px solid white;
+  border-bottom: 1px solid #898989;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--target) + 5px);
+}
+.kit-dialog .window-bar h2 { font-size: 1em; font-weight: 500; text-shadow: 0 1px #fffc; }
+.window-buttons { position: absolute; left: 6px; display: flex; }
+.window-buttons button { display: grid; place-items: center; width: var(--target); }
+.window-buttons button::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid #000;
+  background: radial-gradient(ellipse 52% 32% at 50% 24%, white, transparent 82%),
+    radial-gradient(ellipse 65% 52% at 50% 95%, #fffc, transparent), var(--lamp, #ec3531);
+}
+.window-buttons button:nth-child(2) { --lamp: #ffa510; }
+.window-buttons button:nth-child(3) { --lamp: #51c430; }
+.window-buttons svg { position: absolute; width: 13px; opacity: 0; color: #000a; stroke-width: 3px; }
+.window-buttons:hover svg, .window-buttons button:is(:focus-visible, [data-aim]) svg { opacity: 1; }
+.laptop-body {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #0005 transparent;
+  padding: 12px 18px;
+}
+.laptop-body .room-button::before { display: none; }
+.laptop-body :is(.room-button, .book-row, .kit-download, .downloads button, .save-entry) {
+  min-height: max(42px, var(--target));
+  padding: 4px 13px;
+  margin-bottom: 7px;
+  text-align: left;
+  gap: 8px;
+}
+.laptop-body button, .aqua-check {
+  background: var(--bevel);
+  border: 1px solid #9a9a9a;
+  box-shadow: var(--rim);
+  border-radius: 6px;
+  text-shadow: 0 1px white;
+}
+.laptop-body button:enabled:is(:hover, :focus-visible, [data-aim]) {
+  background: linear-gradient(#fff, #ecf6ff 45%, #d8ebfd 55%, #edf8ff);
+  border-color: #578acd;
+}
+.laptop-body button:enabled:active, .laptop-body .save-files .primary, .laptop-body .trash button:enabled,
+.laptop-body [aria-checked=true] .aqua-check {
+  border-color: #4985bd;
+  box-shadow: inset 0 1px 2px #fff8, 0 1px #fff;
+  background: linear-gradient(#bbdfff, #84bfff 45%, #4b9ef8 52%, #a6e7ff);
+}
+.laptop-body button[role=checkbox] {
+  justify-content: start;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  margin-bottom: 0;
+}
+.aqua-check {
+  display: grid;
+  place-items: center;
+  height: 1.2em;
+  width: 1.2em;
+  border-radius: 4px;
+}
+.aqua-check svg { height: 1.25em; width: 1.3em; stroke-width: 3.5; transform: translateY(-.23em); }
+[aria-checked=false] .aqua-check svg { display: none; }
+.laptop-body .speed { display: flex; align-items: center; gap: 4px; text-align: center; }
+.laptop-body .speed span { min-width: 3.5em; font-variant-numeric: tabular-nums; }
+.laptop-body :is(.speed, .choose-kit) button, .laptop-body .room-icon {
+  min-width: max(40px, var(--target));
+  font-size: 1.2em;
+  line-height: 1;
+}
+.laptop-body .choose-kit span { overflow-wrap: anywhere; text-align: center; font-weight: 600; }
+.laptop-body .instructions { font-size: inherit; gap: 0; border: 1px solid #aaa; background: white; }
+.laptop-body .instructions > * { padding: 7px 10px; }
+.laptop-body .instructions > :is(:nth-child(4n+1), :nth-child(4n+2)) { background: #e8f2ff; }
+.laptop-body .instructions b, .laptop-body .room-button span { color: #1f3659; }
+.laptop-window[data-maximized=false]:has(.trash) {
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100% - 16px);
+  width: min(27em, 100% - 16px);
+}
+.trash { display: grid; gap: 14px; padding-block: 3px; }
+.trash-summary { display: flex; align-items: center; gap: 14px; }
+.trash-summary .app-icon { width: 3.6em; height: 3.6em; flex: none; }
+.trash-summary small { display: block; margin-top: 3px; color: #45484b; }
+.trash button { justify-self: end; padding: 3px 20px; }
+.trash button:disabled { opacity: .55; cursor: default; }
+.laptop-body .shelf-edit { display: grid; gap: 8px; margin-block: 12px; }
+.laptop-body .shelf-edit .book-row { flex-wrap: wrap; margin: 0; padding: 6px; }
+.laptop-body .shelf-edit :is(input, select) {
+  border: 1px solid #a2a2a2;
+  box-shadow: inset 0 1px 3px #0002;
+  background: white;
+  color: inherit;
+  padding: 0 10px;
+}
+.kit-dialog .laptop-body p, .laptop-body .kit-credit { color: #353535; font-size: .96em; line-height: 1.45; }
+.kit-dialog .laptop-body p[role=alert] { color: #af291c; }
+.laptop-body .install-kito { padding: 6px 14px; }
+.laptop-body .downloads small, .laptop-body .kit-download small, .laptop-body .save-entry small { color: #546277; }
+.laptop-body :is(.downloads, .kit-download, .room-button) svg { flex-shrink: 0; }
+
+/* Enlarge the controls within the same physical screen on touch devices. */
+.studio[data-touch=true] .laptop-ui { --target: 58px; font-size: 23px; }
+.studio[data-touch=true] .desktop-files button { font-size: 16px; }
+.studio[data-touch=true] .laptop-window { inset: 8px; }
+.studio[data-touch=true] .laptop-window[data-maximized=true] { inset: 0; }
+.studio[data-touch=true] .desktop-files:has(+ .laptop-window:not([hidden])) { visibility: hidden; }
+.studio[data-touch=true] .laptop-ui :is(.desktop-files, .desktop-clock, .window-bar) { touch-action: none; }
+.studio[data-touch=true] .laptop-body { touch-action: pan-y; }
+.studio[data-touch=true] .laptop-window:has(.trash) { max-width: calc(100% - 24px); }
+.studio[data-touch=true] .window-buttons button::before { width: 30px; height: 30px; }
+.studio[data-touch=true] .window-buttons svg { opacity: .8; width: 19px; height: 19px; }
+.studio[data-touch=true] .laptop-body :is(.speed, .choose-kit) button { min-width: var(--target); }

@@ -8,7 +8,7 @@ import { books, clerk, clerkChair, counter, door, featureRack, gallery, gear, ma
 import { openRacks, rackGrey } from '../src/room/shop/displays.js';
 import { seatTarget, seatedView } from '../src/room/playerSeats.js';
 import { clear, distance, route } from '../src/room/visitors/routes.js';
-import { findSeat, seats, sit, visitorHeight } from '../src/room/visitors/seating.js';
+import { findSeat, seats, sit, tentSeats, visitorHeight } from '../src/room/visitors/seating.js';
 import { mealDuration, planBreak } from '../src/room/visitors/snacks.js';
 import { createTour, interests } from '../src/room/visitors/tour.js';
 
@@ -34,7 +34,7 @@ test('the sectional, sofa and chairs have reachable, reservable seats with room 
 });
 
 test('new cartons stay in their room, persist when moved and leave all seats and machines accessible', () => {
-  const approaches = machines.map(m => ({ x: m.x, z: m.z - (m.product < 2 ? 1.24 : 0.97) }));
+  const approaches = machines.map(m => ({ x: m.x, z: m.z - (m.can ? 0.8 : 1.24) }));
   const stops = [...seats, ...approaches, { x: bin.x - 1.4, z: bin.z }, { x: storeBin.x + 0.16, z: storeBin.z - 1.4 }];
   for (const seed of [0, 0.42, 0.999]) {
     const layout = scatterBoxes({}, () => seed);
@@ -115,12 +115,17 @@ test('a full workshop bin sends the visitor back to the shop with their empty', 
   assert.equal(distance(p.stop.look, storeBin), 0);
 });
 
-test('all store racks share painted, open ends and a solid divider along the middle', () => {
+test('store racks have flush shelf edges, open ends and a solid centre divider', () => {
   const parts = [];
   const record = (x, y, z, w, h, d, color) => parts.push({ x, y, z, w, h, d, color });
   openRacks({ box: record, trim: record, contact() {} });
   assert.ok(parts.every(p => p.color === rackGrey));
   const displays = [rack, featureRack, ...specialtyRacks, books, paintRack, gallery, gear, miniRack];
+  for (const part of parts) {
+    const inside = displays.some(({ x, z, w, d }) =>
+      Math.abs(part.x - x) + part.w / 2 <= w / 2 && Math.abs(part.z - z) + part.d / 2 <= d / 2);
+    assert.ok(inside, 'Rack parts must stay within the shelf edges');
+  }
   const uprights = parts.filter(p => p.h > 0.1);
   assert.equal(uprights.length, displays.length);
   for (const { x, z, w, d } of displays) {
@@ -175,6 +180,45 @@ test('a visitor cannot take a sleeping pad occupied by the player', () => {
   for (let i = 0; i < 1400; i++) {
     tour.step(0.1, pose, room);
     assert.ok(tour.people.every(p => p.stop?.mat !== mat));
+  }
+});
+
+test('campers duck through each tent opening, sit, chat and come back out', () => {
+  const tour = createTour(() => 0.46, {});
+  const room = interests([]);
+  const seated = new Set(), left = new Set();
+  for (let i = 0; i < 600; i++) {
+    tour.step(0.1, spawn, room);
+    for (const stop of tentSeats) {
+      const campers = tour.people.filter(p => p.stop === stop);
+      assert.ok(campers.length <= 1);
+      const [p] = campers;
+      if (!p) {
+        if (seated.has(stop)) left.add(stop);
+        continue;
+      }
+      assert.equal(seatTarget({ point: { ...stop, y: 0.1 }, distance: 2 }, stop.entrance, campers), null);
+      if (!clear(p)) assert.ok(visitorHeight(p) < 1.35);
+      if (p.tentProgress !== 1 || seated.has(stop)) continue;
+      assert.ok(p.rest === 1 && distance(p, stop) < 0.01);
+      const chat = tour.talk(p);
+      assert.match(chat.line, /flap|in here|quiet spot/);
+      assert.ok(chat.choose(0).line);
+      tour.endTalk();
+      seated.add(stop);
+    }
+  }
+  assert.equal(seated.size, 3);
+  assert.deepEqual(left, seated);
+});
+
+test('campers leave a player’s tent free', () => {
+  const tour = createTour(() => 0.46, {});
+  const room = interests([]);
+  const player = seatedView(tentSeats[0]);
+  for (let i = 0; i < 600; i++) {
+    tour.step(0.1, player, room);
+    assert.ok(tour.people.every(p => p.stop?.shelter !== player.stop.shelter));
   }
 });
 

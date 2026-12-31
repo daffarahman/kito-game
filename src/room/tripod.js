@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { photo } from './navigation.js';
+import { arrayAt, photo } from './navigation.js';
 
 // The prop and its optics share an axis aimed at a model on the white sweep.
 const body = new Vector3(photo.x, 1.24, photo.z + 1.11);
@@ -14,10 +14,10 @@ export const tripod = {
   pitch: Math.asin(axis.y),
 };
 
-export function tripodCamera() {
+export function tripodCamera(entry) {
   const lens = new PerspectiveCamera(43, 3 / 2, 0.01, 34);
-  lens.position.set(...along(barrelCenter + barrelLength / 2));
-  lens.lookAt(focus);
+  lens.position.set(...arrayAt('photo', entry, along(barrelCenter + barrelLength / 2)));
+  lens.lookAt(...arrayAt('photo', entry, focus.toArray()));
   lens.updateMatrixWorld();
   return lens;
 }

@@ -7,16 +7,17 @@ const workshop = [
   [7.16, -5.72], [-4.6, 2.27], [-3.19, -3.46], [4.55, -3.27],
 ];
 const store = [
-  [8.61, 0.03], [9.73, 4.58], [15.74, 7.41], [19.35, 5.89],
+  [8.61, 0.03], [8.61, 4.74], [11.54, 7.41],
   [8.65, -4.75], [16.06, -3.36], [19.39, 1.43], [15.81, 0.72],
 ];
 const sizes = [0.53, 0.46, 0.42];
 const keyFor = (pile, level) => 'cardboard:' + pile + ':' + level;
 
-export function scatterBoxes(saved, random = Math.random) {
+export function scatterBoxes(saved, random = Math.random, includeWorkshop = true) {
   if (Object.keys(saved).some(key => key.startsWith('cardboard:'))) return saved;
   const layout = { ...saved };
   for (const [room, spots] of [workshop, store].entries()) {
+    if (room === 0 && !includeWorkshop) continue;
     const clear = spots.filter(([x, z]) => !Object.values(saved).some(p =>
       p && p.y < 1.2 && Math.hypot(p.x - x, p.z - z) < 0.86));
     for (let i = 0; i < 5 && clear.length; i++) {

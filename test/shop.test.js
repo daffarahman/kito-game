@@ -4,9 +4,12 @@ import { Ray, Vector3 } from 'three';
 import { findTarget, spawn, targets, walk } from '../src/room/navigation.js';
 import { createPhysics, physicsReady } from '../src/room/physics.js';
 import { at, layoutKey, readLayout } from '../src/room/sandbox.js';
-import { clerk, door, featureRack, machines, rack, returns, shop, specialtyRacks } from '../src/room/shop/layout.js';
-import { dispense, stock } from '../src/room/shop/stock.js';
+import { clerk, door, featureRack, machines, milkshakeMachine, rack, returns, shop, specialtyRacks, streetDoor, streetLeafX, kitchen } from '../src/room/shop/layout.js';
+import { canDrink, cupTray, dispense, machineAction, snackKey, stock } from '../src/room/shop/stock.js';
 import { clear, route, visible } from '../src/room/visitors/routes.js';
+import { newCareer, finishJob, shopSale, startJob, validCareer } from '../src/economy.js';
+import { jobAction, jobStock } from '../src/room/shop/jobs.js';
+import { slideStreetDoor } from '../src/room/visitors/shopping.js';
 import { createTour, interests } from '../src/room/visitors/tour.js';
 
 await physicsReady;
@@ -38,7 +41,8 @@ test('new rack stock is reachable from the aisles and leaves routes to every mac
   const sim = createPhysics(surfaces);
   t.after(() => sim.dispose());
   const items = stock(models, {}).filter(o => /^shop:(vintage|space|cars|picks):/.test(o.key));
-  assert.equal(items.filter(o => o.type === 'stock').length, 56);
+  assert.equal(items.filter(o => o.type === 'stock').length, 44);
+  assert.ok(!items.some(o => o.key.startsWith('shop:cars:')));
   assert.equal(items.filter(o => o.type === 'sample').length, 4);
   sim.sync(items);
   for (let i = 0; i < 45; i++) sim.step(dt);
@@ -84,6 +88,22 @@ test('both sliding leaves block props, open for visitors and let a throw cross t
   assert.ok(through(door.z + 0.5));
 });
 
+test('the pantry starts empty and each machine needs its own cup before filling', () => {
+  assert.ok(!stock(models, {}).some(o => o.type === 'snack' && o.pos.z > 6));
+  for (const m of machines) {
+    if (m.can) {
+      assert.equal(machineAction(m, []), m.action);
+      continue;
+    }
+    assert.match(machineAction(m, []), /^Place/);
+    assert.equal(machineAction(m, [m.product]), m.action);
+    assert.equal(machineAction(m, [(m.product + 1) % machines.length]), m.prepare);
+    const [x, y, z] = cupTray(m);
+    assert.equal(x, m.x);
+    assert.ok(Math.abs(x - kitchen.x) < kitchen.w / 2 && y > kitchen.top && z < m.z);
+  }
+});
+
 test('machine actions are local and unobstructed, and each creates a distinct movable product', () => {
   const zones = targets([], []);
   const layout = {};
@@ -99,9 +119,25 @@ test('machine actions are local and unobstructed, and each creates a distinct mo
     }
   }
   const all = stock(models, layout);
-  assert.equal(all.filter(o => o.key in layout).length, 8);
+  assert.equal(all.filter(o => o.key in layout).length, 2 * machines.length);
   assert.equal(new Set(all.map(o => o.key)).size, all.length);
   for (const type of ['stock', 'catalog', 'sample', 'snack']) assert.ok(all.some(o => o.type === type && !o.item));
+});
+
+test('the Nice Milk handle dispenses a hazelnut shake and the empty mug survives a reload', () => {
+  const { x, y, z, d, overhang, product } = milkshakeMachine;
+  const ray = new Ray(new Vector3(x, y, 5.9), new Vector3(0, 0, 1));
+  assert.equal(findTarget(ray, targets([], []), z - d / 2 - overhang - 5.9)?.control, milkshakeMachine);
+  const { key, pos } = dispense(milkshakeMachine, {});
+  const emptyKey = snackKey(product, {}, true);
+  const items = stock(models, { [key]: pos, [emptyKey]: at(4, 0, 1), 'shop:snack:8:1': pos });
+  const shake = items.find(o => o.key === key), empty = items.find(o => o.key === emptyKey);
+  assert.match(shake.name, /Nice Milk.*hazelnut/);
+  assert.ok(canDrink(shake) && !canDrink(empty));
+  assert.ok(shake.size[1] > empty.size[1]);
+  assert.equal(empty.name, 'Empty milkshake mug');
+  assert.equal(empty.pos.x, 4);
+  assert.equal(items.some(o => o.product === 8), false);
 });
 
 test('store and workshop positions restore from the same local layout', t => {
@@ -118,6 +154,70 @@ test('store and workshop positions restore from the same local layout', t => {
   const layout = readLayout();
   assert.deepEqual(Object.keys(layout), ['shop:rack:1:2:1', 'build:box']);
   assert.equal(stock(models, layout).find(o => o.key === 'shop:rack:1:2:1').pos.x, -3);
+});
+
+test('the street entrance faces the aisle and keeps the player inside even when open', () => {
+  const { x, z, half } = streetDoor;
+  assert.equal(x, (shop.left + shop.right) / 2);
+  assert.ok(kitchen.x - kitchen.w / 2 > x + half);
+  assert.ok(!stock(models, {}).some(o => o.key.startsWith('shop:bar:')));
+  const player = { x, z: z - 1.5, yaw: Math.PI };
+  for (let i = 0; i < 30; i++) walk(player, 0, 1, 0.1);
+  assert.equal(player.z, z - 0.25);
+  assert.equal(slideStreetDoor(0, [player], 1), 0);
+  const opened = slideStreetDoor(0, [{ ...player, customer: 'exit' }], 1);
+  assert.equal(opened, 1);
+  assert.ok(streetLeafX(1, opened) - streetLeafX(-1, opened) >= half * 3 - 0.001);
+  assert.equal(slideStreetDoor(opened, [], 1), 0);
+});
+
+test('a customer enters, carries a real box past checkout, then leaves one paid restock job', t => {
+  const sim = createPhysics(rack.levels.map(y => shelf(rack, y)));
+  t.after(() => sim.dispose());
+  let sold;
+  const tour = createTour(() => 0.42, {
+    lift: sim.lift, release: sim.release,
+    checkout: box => { sold = box; return true; },
+    returnStock: () => assert.fail('unexpected return'),
+  }, null, {});
+  const p = tour.people.find(q => q.customer);
+  const goods = stock(models, {}).filter(o => o.key.startsWith('shop:rack:1:'));
+  const room = interests(goods, null, null, {});
+  sim.sync(goods);
+  assert.equal(room.forSale.length, 12);
+  assert.ok(p.outside);
+  let entered = false, paid = false, crossed = false;
+  for (let i = 0; i < 90 / dt && !sold; i++) {
+    tour.step(dt, spawn, room);
+    const targets = new Map();
+    tour.carry(targets);
+    sim.step(dt, targets);
+    if (p.z < streetDoor.z && tour.streetOpening === 1) entered = true;
+    if (!p.parcel) continue;
+    const box = p.parcel.object;
+    assert.ok(sim.borrowed(box.key));
+    assert.ok(!(box.key in sim.changes()));
+    if (p.parcel.paid) paid = true;
+    if (p.z > streetDoor.z && sim.pose(box).z > streetDoor.z) crossed = true;
+  }
+  assert.ok(entered && paid && crossed && sold && p.outside);
+  const catalog = models.map((m, i) => ({ ...m, slug: i ? 'model-' + i : 'sopwith-camel' }));
+  const career = shopSale(newCareer(), sold.key);
+  assert.equal(shopSale(career, sold.key), career);
+  assert.equal(shopSale(career, 'shop:counter:1'), career);
+  const item = c => jobStock(stock(catalog, {}), c, {}).find(o => o.key === sold.key);
+  assert.equal(item(career), undefined);
+  const pending = startJob(career, 'restock', catalog);
+  assert.ok(validCareer(JSON.parse(JSON.stringify(pending)), catalog, new Set()));
+  assert.equal(pending.job.slot, sold.key);
+  assert.equal(item({ ...pending, job: null }), undefined);
+  const box = item(pending);
+  assert.ok(box.pos.x > 17);
+  assert.equal(jobAction(pending.job, goods.find(o => o.key !== sold.key), null, rack), null);
+  const complete = finishJob(pending, jobAction(pending.job, box, null, rack));
+  assert.deepEqual(complete.vacancies, []);
+  assert.equal(complete.cash, 10);
+  assert.deepEqual(item(complete).pos, sold.home);
 });
 
 test('a shopper physically carries a carton through the door and sets it down, while the clerk greets the player', t => {

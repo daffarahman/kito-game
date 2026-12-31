@@ -7,16 +7,23 @@
   pointer-events: none;
 }
 .manual[data-expanded="true"] {
+  --paper-bottom: 16px;
   top: var(--tool-side-top);
-  width: min(100vw - 2 * var(--edge), (100dvh - var(--tool-side-top) - 16px) * 32 / 19);
+  width: min(100vw - 2 * var(--edge), (100dvh - var(--tool-side-top) - var(--paper-bottom)) * 32 / 19);
   aspect-ratio: 32 / 19;
   container-type: inline-size;
 }
+/* Clear the action under the book, including while turning a page. */
+.manual[data-expanded="true"]:has(~ .stage-actions) { --paper-bottom: calc(var(--tool-side-bottom) + 56px); }
+.manual[data-expanded="true"] ~ .stage-actions { bottom: var(--tool-side-bottom); }
 .manual-surface { position: absolute; inset: 0; transform-origin: top right; }
 .manual-paper {
   position: absolute;
   inset: 0;
   perspective-origin: 50% 30%;
+  font: 600 1em/1.1 Newsreader, Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  color: #103677;
 }
 .manual-paper:has(.manual-leaf) { perspective: 220cqw; }
 .manual-page, .manual-leaf {
@@ -50,37 +57,48 @@
   justify-content: space-between;
   height: 16%;
   padding: 0 8%;
-  color: #313831;
   font-size: clamp(16px, 4.8cqw, 26px);
 }
-.manual-imprint strong { white-space: nowrap; }
-.manual-imprint span { font-size: 0.8em; color: #687066; order: 2; }
-.manual-imprint::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  margin: 0 5%;
-  background: #c3c6bf;
-  order: 1;
-}
+.manual-imprint strong { font-weight: 600; white-space: nowrap; }
+.manual-imprint span { font-size: 0.8em; color: #526079; }
 .manual-page.right .manual-imprint { flex-direction: row-reverse; }
 @container (width < 195px) {
-  .manual-imprint span, .manual-imprint::after { display: none; }
+  .manual-imprint span { display: none; }
 }
 .manual-cover {
   height: 100%;
-  padding: 7%;
   display: grid;
+  grid-template-rows: 20% 52% 18% 10%;
   grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  gap: 3.7cqw;
-  text-align: center;
-  text-wrap: balance;
-  color: #272826;
+  align-items: center;
 }
-.manual-cover strong { font-size: 5.3cqw; letter-spacing: -0.035em; }
-.manual-cover canvas { display: block; width: 100%; height: auto; }
-.manual-cover span { font-size: 3.6cqw; line-height: 1.2; font-weight: 600; }
+.manual-cover header {
+  height: 100%;
+  padding-left: 4cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 3.8cqw;
+}
+.manual-cover header span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  aspect-ratio: 1;
+  background: #ffda35;
+  border: 1px solid #000;
+  font: 600 6cqw/1 Fredoka, sans-serif;
+}
+/* The sheet includes a legacy header above the illustration. */
+.manual-art { height: 100%; overflow: hidden; display: flex; align-items: end; }
+.manual-art img {
+  width: 100%;
+  height: 125%;
+  object-fit: cover;
+}
+.manual-cover strong, .manual-cover > span { padding-inline: 4cqw; }
+.manual-cover strong { font-size: 4cqw; font-weight: 600; text-wrap: balance; }
+.manual-cover > span { align-self: start; font-size: max(12px, 2.8cqw); }
 .manual-leaf { transform-style: preserve-3d; }
 .manual-leaf .manual-page {
   width: 100%;

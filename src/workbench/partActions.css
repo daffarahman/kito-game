@@ -9,7 +9,7 @@
   width: 44px;
 }
 .edit-history svg, .clear-part svg, .camera-source-control svg {
-  filter: drop-shadow(1px 1px var(--ink)) drop-shadow(-1px -1px var(--ink));
+  filter: url(#ink-outline);
 }
 .part-actions {
   position: absolute;

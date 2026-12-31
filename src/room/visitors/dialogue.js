@@ -13,16 +13,23 @@ const store = [
   ['Any local gossip?', 'Someone’s been camping in the workshop. They even brought a lantern.', 'The cashier built that yellow Z. Ask him about it.'],
   ['What do you collect?', 'Old issues of Scale Monthly. I’m missing just two.', 'Anything with a propeller. My shelves look like an airfield.'],
   ['Where do you take a break?', 'The tent by the planes. It’s usually quiet over there.', 'By the noodle machine. I like the smell.'],
+  ['What’s in the tall glasses?', 'Hazelnut shakes from Nice Milk. The foam sticks to your nose.', 'Nice Milk. Look for the orange circle beside the coffee machine.'],
 ];
 const counter = [
   ['Where are the paints?', 'Just inside the glass doors, along the wall. Look for the colored lids.', 'By the entrance. Turn left as you come in from the workshop.'],
   ['You built the yellow Z?', 'Sure did. Took me three tries to get the yellow right.', 'Yep. My first car kit. I nearly put the steering wheel on backwards.'],
   ['What do you recommend?', 'The little cars on the peg rack. Easy to sneak one more onto a full shelf.', 'Try the classic planes along the back wall. I like the biplane.'],
+  ['Where do I get a milkshake?', 'Over by the coffee. The red handle is for hazelnut.', 'Look for the orange Nice Milk sign on the drinks counter.'],
 ];
 const sitting = [
   ['Mind if I stay a bit?', 'Sure. You can see the whole place from down here.', 'Please do. I could use some company.'],
   ['Is that bag comfy?', 'I sat down to try it out. That was a while ago.', 'A little thin, but it beats standing all day.'],
   ['Why the break?', 'I’ve been looking for a tiny part. Figured I’d try floor level.', 'My feet hurt. I’ve been going back and forth between the shelves.'],
+];
+const tentTalk = [
+  ['Room for one more?', 'Only if you can fold up like the instruction sheet.', 'The bag’s a bit narrow. You can have my spot when I get up.'],
+  ['What’s it like in there?', 'Quiet. I can still hear the sprue cutter, though.', 'Cozy. I tucked my shoes under the flap.'],
+  ['What did you bring?', 'A flashlight and the new Scale Monthly.', 'A pillow. I meant to bring a book, too.'],
 ];
 const stops = {
   paint: ['I’m torn between two colors.', 'What color would you pick?', 'Deep green, with a little silver around the edges.', 'Red. I always end up picking red.'],
@@ -40,13 +47,14 @@ const stops = {
   display: ['Some day I’ll fill a whole cabinet.', 'How do you arrange your models?', 'Oldest to newest. You can see where I learned to paint.', 'By color. The red ones get a whole shelf.'],
   returns: ['Boxes come and go all day here.', 'Where do the boxes go?', 'Back through the glass doors to the shop.', 'Somebody carries them back to the shelves. Eventually.'],
   checkout: ['Just waiting my turn.', 'What are you here for?', 'I want to ask about the yellow car.', 'I’m checking if the next issue of Scale Monthly is in.'],
-  snack: ['I can smell the coffee from here.', 'What’s good here?', 'Try the noodles. Great after a long build.', 'Yuzu Fizz, straight from the machine.'],
+  snack: ['I can smell the hazelnuts from here.', 'What’s good here?', 'The Nice Milk shake. I always save the foam for last.', 'Try the noodles if you want something hot.'],
 };
 
 function scene(p, time) {
   if (p.sleep > 0.3 && !p.awake) return 'sleep';
   if (p.react > time && p.reaction) return p.reaction === 'display' ? 'complete' : p.reaction;
   if (p.clerk) return 'clerk';
+  if (p.stop?.shelter) return p.tentProgress > 0.8 ? 'tent' : 'flap';
   if (p.rest > 0.45) return 'sit';
   if (p.parcel) return 'carry';
   if (p.snack) return p.snack.finished ? 'discard' : 'break';
@@ -61,6 +69,7 @@ function scene(p, time) {
 function exchange(p, kind, inStore) {
   const object = p.stop?.object;
   switch (kind) {
+    case 'flap': return ['Watch your head on the flap.', 'Going camping?', 'Just taking a breather in the tent.', 'I want to see if my feet fit inside.'];
     case 'seat': return ['Hey! Taking a break too?', 'Comfortable?', 'Very. I can watch the whole workshop from here.', 'I might stay for another five minutes.'];
     case 'walk': return [inStore ? 'Hey! Just stretching my legs.' : 'Oh, hey! Taking a walk too?', 'Where are you headed?',
       p.stop?.rest ? 'Back to my sleeping bag. I can barely keep my eyes open.'
@@ -68,7 +77,10 @@ function exchange(p, kind, inStore) {
           : inStore ? 'Back to the workshop. I want to see what everyone’s building.'
             : 'Just wandering around the workshop. It’s good to get up from the bench.',
       'Taking the long way round. It helps me think.'];
-    case 'carry': return ['Careful, I’ve got my hands full.', 'What’s in the box?',
+    case 'carry': return p.customer ? [
+      p.parcel.paid ? 'All paid up. Time to head home.' : 'Just off to pay for this one.',
+      'Which kit did you pick?', 'The ' + p.parcel.object.name + '. I’ve got a spot for it on my shelf.',
+    ] : ['Careful, I’ve got my hands full.', 'What’s in the box?',
       'It’s the ' + p.parcel.object.name + '. I’m taking it ' + (p.parcel.destination.x < shop.left ? 'over to the workshop.' : 'back to the store.'),
       'The ' + p.parcel.object.name + '. Lighter than it looks!'];
     case 'fetch': return ['I’m on box duty today.', 'Need a hand?', 'Thanks, I’ve got this one. Just leave me a little room.', 'Could you keep the doorway clear for me?'];
@@ -79,6 +91,7 @@ function exchange(p, kind, inStore) {
         ['Black, two sugars. Just right.', 'I can feel my hands shaking already.'],
         ['Still cold! Want one? The machine’s by the coffee.', 'All bubbles. I opened it a bit too fast.'],
         ['Nice and tart. Tastes like summer.', 'I could drink a whole case of this.'],
+        ['Tastes like toasted hazelnuts. Want me to show you the machine?', 'So thick I can stand the straw straight up.'],
       ][p.snack.product]];
     case 'discard': return ['That hit the spot.', 'All done?', 'Yep. Just looking for the bin.', 'Down to the last drop. Think I can make the throw?'];
     case 'hit': case 'miss': return ['Whoa! Easy there.', 'Sorry! Are you okay?', 'I’m fine. Maybe aim at the bin next time?', 'Yeah. You gave me a good scare, though.'];
@@ -134,6 +147,7 @@ export function startDialogue(person, time, random, wake, wakeNow) {
     return wakeNow ? asleep.choose(0) : asleep;
   }
   if (kind === 'clerk') return page(hello(['Welcome to Kito! Need a hand?', 'Hey! What can I help you find?', 'Hi there. Looking for a kit?']), pair(counter));
+  if (kind === 'tent') return page(hello(['Hey! Can you see me in here?', 'Mind leaving the flap open?', 'Found a little quiet spot.']), pair(tentTalk));
   if (kind === 'sit') return page(hello(['Hey. Taking a break too?', 'Oh, hi! There’s room here.', 'Nice to be off my feet.']), pair(sitting));
   const [line, ...topic] = exchange(person, kind, inStore);
   const alternate = {

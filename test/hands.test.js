@@ -44,8 +44,8 @@ function setup(t) {
   const hands = createHands();
   t.after(() => hands.dispose());
   const [right, left] = hands.group.children;
-  function frame(main, other, reduced = true, travel = 0) {
-    return hands.update(camera, player, main, other, travel, 1 / 60, reduced);
+  function frame(main, other, reduced = true) {
+    return hands.update(camera, player, main, other, 1 / 60, reduced);
   }
   return { camera, player, right, left, frame };
 }
@@ -90,6 +90,7 @@ test('the cutter and sleeve leave the selected sprue part visible while zooming 
 test('both palms support a box until the left hand has its own tool', t => {
   const { player, right, left, frame } = setup(t);
   frame(box);
+  assert.ok(right.visible && left.visible);
   const a = left.position.clone(), b = right.position.clone();
   assert.ok(a.x < 0 && b.x > 0);
   // Follow the rendered body even if a collision pushes it off the aim ray.
@@ -99,6 +100,7 @@ test('both palms support a box until the left hand has its own tool', t => {
   assert.ok(Math.abs(right.position.x - b.x - 0.05) < 1e-6);
   const held = right.position.clone();
   frame(box, cutter);
+  assert.ok(right.visible && left.visible);
   assert.ok(right.position.equals(held));
   assert.ok(!left.position.equals(a));
   const grip = left.morphTargetInfluences[0];
@@ -110,26 +112,41 @@ test('both palms support a box until the left hand has its own tool', t => {
   assert.ok(right.morphTargetInfluences[0] > grip);
 });
 
-test('hand transitions settle, and reduced motion skips reaching and walking sway', t => {
-  const { camera, right, left, frame } = setup(t);
-  frame();
-  const idle = right.position.clone();
+test('empty hands hide immediately on swaps and drops, even mid-reach', t => {
+  const { player, right, left, frame } = setup(t);
+  const visible = () => [right.visible, left.visible];
+  assert.deepEqual(visible(), [false, false]);
+  frame(cutter, null, false);
+  assert.deepEqual(visible(), [true, false]);
+  frame(null, cutter, false);
+  assert.deepEqual(visible(), [false, true]);
+  assert.equal(frame(null, null, false), false);
+  assert.deepEqual(visible(), [false, false]);
+  player.nodes.delete(cutter.key);
+  frame(cutter);
+  assert.deepEqual(visible(), [false, false]);
+});
+
+test('pickup transitions settle, and reduced motion skips reaching', t => {
+  const { right, frame } = setup(t);
   assert.equal(frame(cutter, null, false), true);
   for (let i = 0; i < 12; i++) frame(cutter, null, false);
   assert.equal(frame(cutter, null, false), false);
-  assert.ok(!right.position.equals(idle));
-  assert.equal(frame(null, null, true, 0.3), false);
-  assert.ok(right.position.equals(idle));
+  const held = right.position.clone();
+  frame();
+  assert.equal(frame(cutter), false);
+  assert.ok(right.visible && right.position.equals(held));
 });
 
-test('the resting hands stay in the lower corners of a portrait view', t => {
-  const { camera, right, left, frame } = setup(t);
+test('both hands start reaching from the lower corners of a portrait view', t => {
+  const { camera, player, right, left, frame } = setup(t);
   camera.aspect = 390 / 844;
   camera.fov = 72;
   camera.rotation.set(-1.2, 0.8, 0, 'YXZ');
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
-  frame();
+  camera.localToWorld(player.nodes.get(box.key).position);
+  frame(box, null, false);
   for (const hand of [right, left]) {
     const p = hand.getWorldPosition(new Vector3()).project(camera);
     assert.ok(Math.abs(p.x) > 0.5 && Math.abs(p.x) < 1 && p.y < -0.5 && p.y > -1);

@@ -14,14 +14,13 @@ function finish(source, wrap) {
   return map;
 }
 
-export function workshopWalls(put, height, bricks, basalt, artwork) {
+export function workshopWalls(put, height, bricks, basalt) {
   const brick = finish(bricks, RepeatWrapping);
   const stone = finish(basalt, MirroredRepeatWrapping);
-  const chalk = finish(artwork);
   const iron = '#242224';
 
   // Measure along each wall from its centre, left to right as seen from inside.
-  function wall(yaw, left, right, lamps, prints, entrance = false, bay = null) {
+  function wall(yaw, left, right, lamps, entrance = false, bay = null) {
     const half = bay ? bay.width / 2 : halfRoom;
     const top = bay?.height ?? height;
     const rotation = [0, yaw, 0];
@@ -58,22 +57,15 @@ export function workshopWalls(put, height, bricks, basalt, artwork) {
     section(-half, left, brick);
     const centerMap = bay ? brick : stone;
     if (entrance) {
-      const center = bay ? bay.z - door.z : door.z;
-      const a = center - door.half, b = center + door.half;
+      const center = entrance.center ?? (bay ? bay.z - door.z : door.z);
+      const { half, height } = entrance === true ? door : entrance;
+      const a = center - half, b = center + half;
       section(left, a, centerMap);
-      section(a, b, centerMap, door.height);
+      section(a, b, centerMap, height);
       section(b, right, centerMap);
     } else section(left, right, centerMap);
     section(right, half, brick);
     if (!bay) for (const u of [left, right]) place(new BoxGeometry(0.08, top, 0.05), u, top / 2, 0, iron);
-    for (const [u, y, index] of prints) {
-      // Each third of the sheet is a 2:3 chalk print on a narrow oak backing.
-      place(new BoxGeometry(1.34, 1.98, 0.04), u, y, 0.02, '#ac7541', null, true, true);
-      const poster = new PlaneGeometry(1.28, 1.92);
-      const { uv } = poster.attributes;
-      for (let i = 0; i < uv.count; i++) uv.setX(i, (index + uv.getX(i)) / 3);
-      place(poster, u, y, 0.041, '#ffedd3', chalk, false);
-    }
     for (const [u, y] of lamps) {
       const drop = top - y;
       place(new CylinderGeometry(0.012, 0.012, drop, 6), u, y + drop / 2, 0.46, iron);
@@ -89,13 +81,21 @@ export function workshopWalls(put, height, bricks, basalt, artwork) {
     }
   }
 
-  wall(0, -3.5, 2.55, [[-2.86, 2.95], [0, 3.18], [2.68, 2.95]], [[-1.4, 2.54, 2], [1.4, 2.54, 0]]);
-  wall(Math.PI / 2, -4.55, 4.55, [[-3, 2.8], [0, 3.16], [3, 2.8]], []);
-  wall(Math.PI, -2.8, 5.15, [[-5.6, 3.04], [-0.52, 2.84], [2.88, 2.84]], [[1.18, 1.98, 1]]);
-  wall(-Math.PI / 2, -0.75, 6.05, [[-4.32, 2.94], [0.24, 2.82], [5.06, 2.82]], [], true);
+  wall(0, -3.5, 2.55, [[-2.86, 2.95], [0, 3.18], [2.68, 2.95]]);
+  wall(Math.PI / 2, -4.55, 4.55, [[-3, 2.8], [0, 3.16], [3, 2.8]]);
+  wall(Math.PI, -2.8, 5.15, [[-5.6, 3.04], [-0.52, 2.84], [2.88, 2.84]]);
+  wall(-Math.PI / 2, -0.75, 6.05, [[-4.32, 2.94], [0.24, 2.82], [5.06, 2.82]], true);
 
-  // Reuse the workshop's masonry, scale, edge falloff, prints and lamp
+  // Reuse the workshop's masonry, scale, edge falloff and lamp
   // fittings for the store. Each bay is placed by its floor midpoint.
-  return (x, y, z, yaw, width, height, { lamps = [], prints = [], entrance = false } = {}) =>
-    wall(yaw, -width / 2, width / 2, lamps, prints, entrance, { x, y, z, width, height });
+  return (x, y, z, yaw, width, height, { lamps = [], entrance = false } = {}) =>
+    wall(yaw, -width / 2, width / 2, lamps, entrance, { x, y, z, width, height });
+}
+
+export function wallPrint(put, sheet, index, { w, h, d }) {
+  put(new BoxGeometry(w, h, d), [0, 0, 0], null, '#ac7541', null, true, false);
+  const poster = new PlaneGeometry(w - 0.06, h - 0.06);
+  const { uv } = poster.attributes;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (index + uv.getX(i)) / 3);
+  put(poster, [0, 0, d/2 + 0.001], null, '#ffedd3', finish(sheet), false, false, false);
 }

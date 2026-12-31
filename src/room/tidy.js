@@ -2,7 +2,7 @@ import { stackBoxes } from './cardboard.js';
 
 // A missing layout key returns an item to its default shelf, or removes it
 // altogether for one-off orders. Keep the live physics bodies in sync too.
-export function tidyRoom(props, physics, hands, contents, people) {
+export function tidyRoom(props, physics, hands, contents, people, hasShelf = true) {
   const changes = {};
   const binned = new Set(contents.map(o => o.key));
   const boxes = [];
@@ -17,7 +17,7 @@ export function tidyRoom(props, physics, hands, contents, people) {
       // cups only exist in the layout, so clearing their keys recycles them.
       if (home) physics.reset(key, home, type === 'mini');
       changes[key] = null;
-    } else if (type === 'box' && !obj.open) {
+    } else if (type === 'box' && !obj.open && hasShelf) {
       // A loose kit changes size when it goes back on its shelf. Physics
       // sync will rebuild it at the correct size on the visible shelf page.
       if (obj.rack) physics.reset(key, obj.pos);

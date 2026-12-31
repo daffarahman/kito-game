@@ -1,7 +1,8 @@
-import { cushionHeight, doorTent, loungeMats, loveseat, loveseatSeats, sofaSeats, sofaSections, workshopCamp } from './navigation.js';
+import { fullRoom } from '../economy.js';
+import { positionAt, placedSlots, cushionHeight, doorTent, loungeMats, loveseat, loveseatSeats, sofaSeats, sofaSections, workshopCamp } from './navigation.js';
 import { clerkChair, mats, tent } from './shop/layout.js';
 import { distance } from './visitors/routes.js';
-import { cashierSeat, seats } from './visitors/seating.js';
+import { benchStop, cashierSeat, seatInRoom, seats } from './visitors/seating.js';
 
 // Use the same cushion and approach positions as the visitors. The two
 // seats nearest the bend in the sectional share their legroom.
@@ -9,7 +10,7 @@ function target(stop, action, pieces) {
   return { kind: 'sit', stop, control: { action }, pieces };
 }
 
-const chairs = [...seats, cashierSeat].map(stop => {
+const chairs = [...seats, cashierSeat, benchStop].map(stop => {
   const { chair } = stop;
   if (sofaSeats.includes(chair)) return target(stop, 'Sit on sofa', sofaSections);
   if (loveseatSeats.includes(chair)) return target(stop, 'Sit on loveseat', [loveseat]);
@@ -18,11 +19,25 @@ const chairs = [...seats, cashierSeat].map(stop => {
 
 const bags = [...workshopCamp.mats, ...mats, ...loungeMats].map(mat => target({ ...mat, mat }, 'Sit on sleeping bag',
   [{ w: 0.86, d: 2.05, ...mat }]));
-// The bags in the tent openings are free even when all four campers are resting.
+// Keep the player's view near the entrance while visitors sit farther back.
 for (const shelter of [workshopCamp.tent, doorTent, tent]) {
   const side = shelter !== workshopCamp.tent;
   bags.push(target({ x: shelter.x + (side ? -0.22 : -0.13), z: shelter.z + (side ? 0.13 : -0.22),
     yaw: (side ? -Math.PI / 2 : Math.PI) + 0.12, shelter }, 'Sit on sleeping bag', [shelter]));
+}
+
+const choicesByRoom = new WeakMap();
+function choicesFor(room) {
+  if (!choicesByRoom.has(room)) {
+    const move = choices => choices.flatMap(choice => {
+      const { stop, control, pieces } = choice;
+      const part = stop.chair ?? stop.mat ?? stop.shelter;
+      return placedSlots(room, part).map(slot =>
+        target(seatInRoom(stop, room, slot), control.action, pieces.map(p => positionAt(slot, room[slot], p))));
+    });
+    choicesByRoom.set(room, { bags: move(bags), chairs: move(chairs) });
+  }
+  return choicesByRoom.get(room);
 }
 
 function contains({ x, z, w, d }, point) {
@@ -32,6 +47,7 @@ function contains({ x, z, w, d }, point) {
 export function taken(stop, people = []) {
   return people.some(person => {
     if (stop.chair === clerkChair) return person.clerk && (person.sit > 0 || person.rest > 0);
+    if (stop.shelter && stop.shelter === person.stop?.shelter) return true;
     if (stop.chair) return distance(person, stop.chair) < 0.56 ||
       (person.stop?.chair && distance(person.stop, stop) < 0.8);
     return distance(person, stop) < 0.62 || (stop.mat && stop.mat === person.stop?.mat);
@@ -40,10 +56,11 @@ export function taken(stop, people = []) {
 
 // Test the first physical surface under the pointer. Loose items, people,
 // walls and counters in front of a seat retain their own interactions.
-export function seatTarget(hit, pose, people) {
+export function seatTarget(hit, pose, people, room = fullRoom) {
   if (pose.stop || !hit || hit.object || hit.distance > 3.25) return null;
   const point = hit.point;
   let closest = null, best = Infinity;
+  const { bags, chairs } = choicesFor(room);
   for (const choice of point.y <= 0.16 ? bags : chairs) {
     const { stop, pieces } = choice;
     if (!pieces.some(piece => contains(piece, point))) continue;

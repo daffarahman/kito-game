@@ -25,7 +25,7 @@ export function pointerNDC(canvas, x, y) {
 
 // Track only fingers on the scene. A finger on the walk stick or the
 // paint palette must not turn a one-finger gesture into a pinch.
-export function listenForPinch(canvas, zoom, start) {
+export function listenForPinch(canvas, zoom, start, overlay) {
   const touches = new Map();
   function down(e) {
     if (e.pointerType !== 'touch') return;
@@ -46,9 +46,12 @@ export function listenForPinch(canvas, zoom, start) {
   }
   function end(e) { touches.delete(e.pointerId); }
   const events = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, lostpointercapture: end };
-  for (const [name, fn] of Object.entries(events)) canvas.addEventListener(name, fn);
+  // The projected laptop and the room share one lens. A pinch can span
+  // both elements, but its midpoint is always measured against the canvas.
+  const surfaces = overlay ? [canvas, overlay] : [canvas];
+  for (const el of surfaces) for (const [name, fn] of Object.entries(events)) el.addEventListener(name, fn);
   return () => {
-    for (const [name, fn] of Object.entries(events)) canvas.removeEventListener(name, fn);
+    for (const el of surfaces) for (const [name, fn] of Object.entries(events)) el.removeEventListener(name, fn);
   };
 }
 

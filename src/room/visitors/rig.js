@@ -87,7 +87,7 @@ function limb(bones, side, height, person) {
   const [a, b, c] = [hip, knee, ankle].map(bone => bone.getWorldPosition(new Vector3()).divideScalar(height));
   const thigh = a.distanceTo(b), shin = b.distanceTo(c);
   const rest = angle(a, b), bend = rest - angle(b, c);
-  return (phase, walk, drop, flinch, examine) => {
+  return (phase, walk, drop, flinch, examine, wave, sweep) => {
     // Advance the foot backwards at ground speed during stance. On the
     // return stroke, lift the toe and solve the knee from the ankle target.
     const cycle = (phase / (2 * Math.PI) + (sign < 0 ? 0.5 : 0)) % 1;
@@ -124,6 +124,10 @@ function limb(bones, side, height, person) {
     if (person.pet && sign > 0) {
       arm(-0.72 * person.pet.bend, 0, -0.14);
       elbow(-0.37 * person.pet.bend);
+    } else if (wave && sign < 0) {
+      // Lift the upper arm once and wave from the elbow.
+      arm(-1.25 * wave, 0, -0.87 * wave);
+      elbow(-0.14 - 1.27 * wave, 0, sweep * wave);
     } else if (seated) {
       arm(-0.27 * seated, 0, -sign * 0.14 * seated);
       elbow(-0.58 * seated, -sign * 0.41 * seated);
@@ -174,17 +178,19 @@ export function createRig(source, person) {
     // A little fill keeps the speaker's face legible in shadow.
     mesh.material.emissiveIntensity = MathUtils.lerp(mesh.material.emissiveIntensity, inDialogue ? 0.28 : 0, 0.42);
     const { phase, pace, speed, lean, flinch, tilt, glance } = person;
-    const walk = Math.min(1, speed / pace);
+    const walk = Math.min(1, speed / pace + (person.duck || 0) * 0.46);
     const bounce = Math.cos(phase) ** 2;
     const breath = Math.sin(time * 2.4 + phase);
     const drop = (0.008 + 0.031 * bounce) * walk + 0.047 * flinch + 0.003 * lean
       + (person.lowered || 0) / person.height;
     const { rest = 0, sleep = 0 } = person;
-    const bend = person.pet?.bend ?? 0;
+    const bend = person.pet?.bend ?? person.duck ?? 0;
     pelvis(-Math.PI * 0.5 * sleep);
     bones.Hips.position.copy(origin).addScaledVector(up, -drop - seatDrop * rest - 0.018 * sleep).addScaledVector(back, 0.09 * bend);
+    const t = person.waveAt == null ? 0 : time - person.waveAt;
+    const wave = MathUtils.smoothstep(t, 0.15, 0.6) * (1 - MathUtils.smoothstep(t, 1.5, 1.98));
     left(phase, walk, drop, flinch, lean);
-    right(phase, walk, drop, flinch, lean);
+    right(phase, walk, drop, flinch, lean, wave, 0.38 * Math.sin(t * 11));
     const twist = Math.cos(phase) * walk * (person.parcel ? 0.2 : 1);
     spine(0.83 * bend + 0.07 * walk + (tilt * 0.32 + 0.13 * rest) * (1 - sleep) - 0.24 * flinch, twist * 0.08, walk * 0.034 * Math.sin(phase));
     torso(0.016 * breath, twist * 0.06 + glance * 0.24, -flinch * 0.19);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Mesh, Raycaster, Vector3 } from 'three';
 import { loadModel } from '../scripts/models/load.mjs';
 import { createServer } from 'vite';
 import { createTrays } from '../models/trays.js';
@@ -12,20 +13,109 @@ import { buildUrl, displayArea, moveBuild, newCopy, readCollection, readSelectio
   readShelfOrder, rememberSelection, roomUrl, saveCopy, saveShelfOrder, shelfPage, shelves } from '../src/collection.js';
 import { createSave, importSave, parseSave, previewSave } from '../src/saves.js';
 import { paintInventory, paintKey, paintKits, readPaintInventory } from '../src/paintKits.js';
+import { kitInfo } from '../src/kitCover.js';
+import { sprues } from '../src/room/sandbox.js';
+import { railTop, sprueGeometry } from '../src/room/sprueGeometry.js';
+import { bookMesh, cartonMesh, cartonPrint, lidMesh } from '../src/room/shop/packaging.js';
+import { blisterParts } from '../src/room/shop/minis.js';
 
 // Load the real catalog, including its image and geometry URL imports.
 const vite = await createServer({ server: { middlewareMode: true, watch: null },
   appType: 'custom', optimizeDeps: { noDiscovery: true } });
 const { models, findModel } = await vite.ssrLoadModule('/models/index.js').finally(() => vite.close());
 
-test('shop miniatures retain every kit, its vertex colours and the original credits', async () => {
-  const { scene, parser } = await loadModel('showcase.glb');
+test('each manual has a distinct series number and matching paint guide', () => {
+  const editions = models.map(kitInfo);
+  assert.equal(new Set(editions.map(e => e.number)).size, models.length);
+  assert.equal(new Set(editions.map(e => e.paint)).size, models.length);
+  for (const { number, title, paint, focus } of editions) {
+    assert.match(number, /^\d{2}$/);
+    assert.doesNotMatch(title, /\//);
+    assert.ok(focus >= 0 && focus <= 100);
+    assert.equal(paintKits.find(k => k.id === paint)?.jars.length, 8);
+  }
+});
+
+test('box fronts and both edge labels print only the title and parts count', t => {
+  const labels = [];
+  const canvas = { getContext: () => context };
+  const context = {
+    canvas, clearRect() {}, save() {}, restore() {}, drawImage() {}, fillRect() {},
+    measureText: () => ({ width: 0 }),
+    fillText: text => labels.push(text),
+  };
+  globalThis.document = { createElement: () => canvas };
+  t.after(() => { delete globalThis.document; });
+  for (const model of models) {
+    const label = [kitInfo(model).title, model.partIds.length + ' parts'];
+    labels.length = 0;
+    cartonPrint(model, {}, {}).dispose();
+    assert.deepEqual(labels, [...label, ...label, ...label], model.slug);
+  }
+});
+
+test('every sprue has rounded corners, open part slots and rails under its numbers', () => {
+  const trays = models.flatMap(model => sprues(model).trays);
+  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
+  for (const rows of new Set(trays.map(tray => tray.rows))) {
+    const frame = new Mesh(sprueGeometry(rows));
+    function height(x, z) {
+      ray.ray.origin.set(x, 0.1, z);
+      return ray.intersectObject(frame, false)[0]?.point.y;
+    }
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      assert.equal(height(x * 0.329, z * 0.165), undefined);
+      assert.ok(Math.abs(height(x * 0.321, z * 0.159) - railTop) < 1e-6);
+    }
+    for (const tray of trays.filter(tray => tray.rows === rows)) {
+      for (const { x, z, w, d, code } of tray.slots) {
+        assert.equal(height(x, z), undefined, code);
+        assert.ok(Math.abs(height(x - w * 0.29, z - d / 2) - railTop) < 1e-6, code);
+      }
+    }
+    frame.geometry.dispose();
+    frame.material.dispose();
+  }
+});
+
+test('the removed lid keeps the same print as the box, separate from its edge labels', () => {
+  const carton = cartonMesh(), lid = lidMesh(), book = bookMesh();
+  for (const shape of [carton, lid, book]) {
+    const { uv, normal } = shape.attributes;
+    const front = [], edges = [];
+    for (let i = 0; i < uv.count; i++) {
+      assert.ok(uv.getX(i) >= 0 && uv.getX(i) <= 1 && uv.getY(i) >= 0 && uv.getY(i) <= 1);
+      if (!normal.getZ(i)) edges.push(uv.getY(i));
+      if (normal.getZ(i) > 0) front.push(uv.getX(i), uv.getY(i));
+    }
+    const bottom = Math.min(...front.filter((_, i) => i % 2 === 1));
+    assert.ok(edges.every(y => y < bottom));
+    if (shape === carton) assert.deepEqual(front, Array.from(lid.attributes.uv.array));
+    shape.dispose();
+  }
+});
+
+test('shop miniatures share their vertices and colours with a lightweight distant mesh', async () => {
+  const { scene, scenes, parser } = await loadModel('showcase.glb');
   assert.equal(scene.children.length, models.length);
+  assert.equal(scenes[1].children.length, models.length);
   for (const model of models) {
     const mesh = scene.getObjectByName(model.slug);
     assert.ok(mesh?.geometry.index.count > 0, model.slug);
     assert.equal(mesh.geometry.attributes.color.count, mesh.geometry.attributes.position.count);
     assert.deepEqual(parser.json.asset.extras[model.slug], model.credit);
+    const far = scenes[1].getObjectByName(model.slug + '-far').geometry;
+    assert.equal(far.attributes.position, mesh.geometry.attributes.position);
+    assert.equal(far.attributes.color, mesh.geometry.attributes.color);
+    assert.ok(far.index.count > 0 && far.index.count < mesh.geometry.index.count / 3);
+    assert.ok(far.index.array.every(i => i < far.attributes.position.count));
+    const packaged = blisterParts(model, mesh.geometry, far.index);
+    assert.notEqual(packaged.toy.attributes.position, mesh.geometry.attributes.position);
+    assert.equal(packaged.far.attributes.position, packaged.toy.attributes.position);
+    assert.equal(packaged.far.attributes.color, packaged.toy.attributes.color);
+    assert.deepEqual(packaged.far.index.array, far.index.array);
+    assert.notEqual(packaged.far.index, far.index);
+    Object.values(packaged).forEach(part => part.dispose());
   }
 });
 

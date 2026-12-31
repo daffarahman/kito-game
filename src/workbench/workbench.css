@@ -7,7 +7,7 @@
   height: 100dvh;
   overflow: hidden;
 }
-select option { background: var(--ink); color: white; text-shadow: none; }
+select option { background: var(--ink); color: white; -webkit-text-stroke: 0; }
 .station-bar {
   position: absolute;
   top: var(--bar-top);
@@ -89,7 +89,8 @@ select option { background: var(--ink); color: white; text-shadow: none; }
   flex-direction: column;
   min-width: 0;
   max-height: 100%;
-  text-shadow: var(--outline);
+  -webkit-text-stroke: var(--outline);
+  paint-order: stroke fill;
 }
 .decal-tools > *, .color-palette > * { pointer-events: auto; }
 .color-palette {
@@ -107,7 +108,7 @@ select option { background: var(--ink); color: white; text-shadow: none; }
 }
 .palette-save-slot:empty { display: none; }
 .icon-button-face, .decal-symbol-slot, .color-picker-icon {
-  filter: drop-shadow(1px 1px var(--ink)) drop-shadow(-1px -1px var(--ink));
+  filter: url(#ink-outline);
 }
 .decal-symbol-slot { display: grid; place-items: center; width: 34px; height: 34px; }
 .decal-symbol { display: block; background: currentColor; }
@@ -124,7 +125,8 @@ select option { background: var(--ink); color: white; text-shadow: none; }
   border: 0;
   border-bottom: 2px solid var(--ink);
   background: transparent;
-  text-shadow: var(--outline);
+  -webkit-text-stroke: var(--outline);
+  paint-order: stroke fill;
   color: white;
 }
 .sticker-text::placeholder { color: white; }
@@ -207,7 +209,8 @@ select option { background: var(--ink); color: white; text-shadow: none; }
   padding-right: 24px;
   border: 0;
   background: none;
-  text-shadow: var(--outline);
+  -webkit-text-stroke: var(--outline);
+  paint-order: stroke fill;
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -225,7 +228,7 @@ select option { background: var(--ink); color: white; text-shadow: none; }
   background: var(--ink);
 }
 .shutter::before { content: ''; display: block; height: 100%; border-radius: 50%; background: currentColor; }
-.photo-status { bottom: 100px; text-shadow: var(--outline); }
+.photo-status { bottom: 100px; -webkit-text-stroke: var(--outline); paint-order: stroke fill; }
 @media (max-width: 480px) {
   .station-bar, .camera-source, .manual-resize { font-size: 20px; }
 }

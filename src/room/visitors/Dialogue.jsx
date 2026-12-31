@@ -37,7 +37,7 @@ export default function Dialogue({ page, onChoose }) {
     if (step) {
       e.preventDefault();
       buttons[(current + step + buttons.length) % buttons.length].focus();
-    } else if (['Enter', 'Space', 'KeyE'].includes(e.code) || /^[123]$/.test(e.key)) {
+    } else if (['Enter', 'Space', 'KeyE'].includes(e.code) || /^[1-9]$/.test(e.key)) {
       e.preventDefault();
       const index = Number(e.key) > 0 ? Number(e.key) - 1 : current;
       if (!e.repeat && buttons[index]) onChoose(index);

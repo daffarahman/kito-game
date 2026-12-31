@@ -68,7 +68,7 @@ function Downloads() {
             onClick={() => toggle(model)}>
             <span>{model.name}
               <small id={'size-' + model.slug} aria-live="polite">{busy ? (ready ? 'Removing…' : 'Downloading…')
-                : <>{ready && 'Saved offline · '}{info && size(info.bytes)}</>}</small>
+                : <>{ready && 'Saved offline  '}{info && size(info.bytes)}</>}</small>
             </span>
             {ready ? <Trash2 size={18} /> : <Download size={18} />}
           </button>
@@ -131,12 +131,12 @@ function SaveFiles({ game, onImport }) {
         const existing = preview.local.find((item) => item.id === build.id);
         return <div className="save-entry" key={build.id}>
           <span>{build.name || model.name}
-            {existing && <small>On this device · {existing.kit.fitted.length} fitted</small>}
+            {existing && <small>On this device  {existing.kit.fitted.length} fitted</small>}
           </span>
-          <small>File · {build.kit.fitted.length} fitted</small>
+          <small>File  {build.kit.fitted.length} fitted</small>
         </div>;
       })}
-      <p>{!preview.changes.length && 'No build changes. '}Kito will combine your paint kits and restore the selected model and display order.</p>
+      <p>{!preview.changes.length && 'No build changes. '}Kito will combine kits and furniture, keep local placements and the higher balance, and restore display order.</p>
       {!!preview.conflicts.length && <>
         <p>{replace ? 'Importing will overwrite the matching builds on this device.' : 'Kito will keep both versions of each changed build.'}</p>
         <label><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
@@ -151,7 +151,7 @@ function SaveFiles({ game, onImport }) {
         {reading ? 'Reading…' : 'Import save'}
       </button>
       <p>{game.sessionOnly ? 'Import needs browser storage. Export this session before you close it.'
-        : 'Saves include builds, paints, stickers and manual pages. Offline kits download separately.'}</p>
+        : 'Saves include cash, furniture, work orders, builds and paint. Offline kits download separately.'}</p>
     </>}
     {error && <p role="alert">{error}</p>}
   </div>;

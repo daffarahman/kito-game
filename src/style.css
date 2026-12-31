@@ -1,3 +1,11 @@
+/* Cache a single copy of the HUD font for offline play. */
+@font-face {
+  font-family: 'Jersey 10';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2') format('woff2');
+}
 :root {
   font: 24px/1 'Jersey 10', monospace;
   font-synthesis: none;
@@ -6,8 +14,7 @@
   --ink: #191b20;
   --gold: #ffcb53;
   --accent-light: var(--gold);
-  --outline: -2px 0 var(--ink), 2px 0 var(--ink), 0 -2px var(--ink), 0 2px var(--ink),
-    -1px -1px var(--ink), 1px -1px var(--ink), -1px 2px var(--ink), 1px 2px var(--ink);
+  --outline: 3px #000;
 }
 * { box-sizing: border-box; }
 body, h1, h2, h3, p { margin: 0; }
@@ -18,7 +25,7 @@ button {
   background: none;
   border: 0;
   padding: 0;
-  text-shadow: inherit;
+  paint-order: inherit;
   min-height: 44px;
   cursor: pointer;
 }
@@ -45,4 +52,52 @@ a { color: inherit; text-underline-offset: 3px; }
   text-align: center;
   padding: 4px;
   pointer-events: none;
+}
+
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: white;
+  touch-action: none;
+}
+.loading-screen[open] {
+  display: grid;
+  place-content: center;
+  grid-template-columns: min(66vw, 54dvh, 420px);
+  gap: clamp(22px, 4.5dvh, 44px);
+}
+.loading-screen::backdrop { background: white; }
+.loading-logo {
+  aspect-ratio: 1012 / 366;
+  background: #102f65;
+  mask: url('./assets/brand/kito.svg') center / contain no-repeat;
+}
+.loading-bar {
+  height: clamp(16px, 3dvh, 26px);
+  border: 3px solid black;
+  border-radius: 100px;
+  overflow: hidden;
+}
+.loading-bar::before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: #ffda35;
+  transform-origin: left;
+  animation: loading-fill 2s cubic-bezier(.12,.75,.24,1) forwards;
+}
+.loading-bar[data-complete=true]::before { animation: loading-end .18s ease-out forwards; }
+@keyframes loading-fill { from { transform: scaleX(.06); } to { transform: scaleX(.9); } }
+@keyframes loading-end { from { transform: scaleX(.9); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-bar::before { animation: none; transform: scaleX(.65); }
+  .loading-bar[data-complete=true]::before { animation: none; transform: scaleX(1); }
 }

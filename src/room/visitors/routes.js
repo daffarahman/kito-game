@@ -1,11 +1,15 @@
-import { halfRoom, obstacles } from '../navigation.js';
-import { counter, shop } from '../shop/layout.js';
+import { halfRoom, roomObstacles } from '../navigation.js';
+import { clerkMat, counter, shop } from '../shop/layout.js';
 
 // The player bounds already include a little clearance. Leave room for
 // swinging arms and for the outside foot as a visitor turns at a corner.
-const walls = obstacles.map(([l, r, b, f]) => [l - 0.19, r + 0.19, b - 0.19, f + 0.19]);
-// Keep browsing visitors out of the player's path behind checkout.
-walls.push([counter.x, shop.right, counter.z - counter.d / 2, counter.z + counter.d / 2]);
+export function visitorWalls(room, staff = false) {
+  const blocks = roomObstacles(room).filter(block => !staff || block !== clerkMat)
+    .map(([l, r, b, f]) => [l - 0.19, r + 0.19, b - 0.19, f + 0.19]);
+  if (!staff) blocks.push([counter.x, shop.right, counter.z - counter.d / 2, counter.z + counter.d / 2]);
+  return blocks;
+}
+const walls = visitorWalls();
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const around = ({ x, z }, r) => [x - r, x + r, z - r, z + r];
 const inside = (p, [l, r, b, f]) => p.x > l && p.x < r && p.z > b && p.z < f;
@@ -27,8 +31,8 @@ export function visible(a, b, blocks = walls) {
 
 // Shortest path through visible corners. A temporary obstacle can enclose
 // the start (e.g. the player walked up to us), so allow walking out of it.
-export function route(start, end, temporary = []) {
-  const blocks = walls.concat(temporary.filter(rect => !inside(start, rect)));
+export function route(start, end, temporary = [], fixed = walls) {
+  const blocks = fixed.concat(temporary.filter(rect => !inside(start, rect)));
   if (!clear(end, blocks)) return null;
   if (visible(start, end, blocks)) return [end];
   const open = [{ x: start.x, z: start.z, cost: 0 }, { ...end, cost: Infinity }];

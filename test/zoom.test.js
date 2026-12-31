@@ -1,8 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three';
-import { deskZoomLimit, roomZoomLimit, wheelScale, zoomDesk, zoomKey, zoomRoom } from '../src/render/zoom.js';
+import { deskZoomLimit, listenForPinch, roomZoomLimit, wheelScale, zoomDesk, zoomKey, zoomRoom } from '../src/render/zoom.js';
 import { normalizePlace } from '../src/workbench/kit.js';
+
+test('a pinch across the laptop and room zooms around its midpoint on the room canvas', () => {
+  const canvas = new EventTarget(), screen = new EventTarget();
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 });
+  const touch = (surface, type, pointerId, clientX) => surface.dispatchEvent(Object.assign(new Event(type),
+    { pointerId, pointerType: 'touch', clientX, clientY: 50 }));
+  const changes = [];
+  let starts = 0;
+  const stop = listenForPinch(canvas, (scale, point) => changes.push([scale, point.x, point.y]), () => starts++, screen);
+  touch(screen, 'pointerdown', 1, 150);
+  touch(canvas, 'pointerdown', 2, 250);
+  touch(screen, 'pointermove', 1, 50);
+  touch(screen, 'pointercancel', 1, 50);
+  touch(canvas, 'pointermove', 2, 300);
+  stop();
+  touch(screen, 'pointerdown', 3, 120);
+  touch(canvas, 'pointermove', 2, 340);
+  assert.equal(starts, 1);
+  assert.deepEqual(changes, [[2, -0.25, 0.5]]);
+});
 
 test('magnifying an off-centre detail in the workshop keeps the brush on the same ray', () => {
   const camera = new PerspectiveCamera(56, 1.7);
