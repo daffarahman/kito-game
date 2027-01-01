@@ -18,8 +18,14 @@ export function pieceFrame(mesh, slot) {
   const rotation = y <= Math.min(x, z) ? new Euler(0, z > x ? turn : 0, 0)
     : x <= z ? new Euler(0, z > y ? turn : 0, turn, 'YXZ')
       : new Euler(turn, y > x ? turn : 0, 0, 'YXZ');
+  // Face paired shells and panels outwards, using the same viewing side
+  // as the kit illustrator. A half-turn keeps the footprint unchanged.
+  if (slot.eye && new Vector3(...slot.eye).applyEuler(rotation).y < 0) {
+    const flip = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+    rotation.setFromQuaternion(flip.multiply(new Quaternion().setFromEuler(rotation)));
+  }
   const size = new Vector3(x, y, z).applyEuler(rotation);
-  const scale = Math.min(slot.w * 0.8 / Math.abs(size.x), slot.d * 0.69 / Math.abs(size.z), 0.034 / Math.abs(size.y));
+  const scale = slot.size[0] / Math.abs(size.x);
   const dimensions = size.toArray().map(side => Math.max(minThickness, Math.abs(side) * scale));
   return { rotation, scale, lift: dimensions[1] / 2, size: dimensions, center: box.getCenter(new Vector3()).negate() };
 }

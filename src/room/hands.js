@@ -17,7 +17,7 @@ const jawTip = new Vector3(0, 0.018, -0.149);
 // part, choosing the end nearest the player's right hand.
 export function cutterPose(tray, slot, camera, stroke = 0) {
   const rotation = tray.q ? new Quaternion(...tray.q) : new Quaternion().setFromAxisAngle(up, tray.yaw);
-  const gate = offset(tray, slot.x, 0.019, slot.z - slot.d * 0.37);
+  const gate = offset(tray, slot.gate.x, slot.gate.y, slot.gate.z);
   const eye = camera.position.clone().sub(gate).applyQuaternion(inverse.copy(rotation).invert());
   // Work from the visible face, including a sprue lying upside down.
   if (eye.y < 0) {

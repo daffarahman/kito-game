@@ -1,20 +1,14 @@
-import { join } from 'node:path';
 import sharp from 'sharp';
 
-const folder = process.argv[2];
 const png = { adaptiveFiltering: true, compressionLevel: 9 };
 const icon = size => `public/icons/kito-${size}.png`;
 
-// Import the original game captures without changing their pixels. The round
-// layout has its own badge position for platforms that mask launcher icons.
-if (folder) {
-  const originals = {
-    512: 'Icons-512/Kito-04-Turquoise.png',
-    192: 'Launcher/04-Turquoise/mipmap-xxxhdpi/ic_launcher.png',
-    maskable: 'Round-layout-512/Kito-04-Turquoise.png',
-  };
-  for (const [size, file] of Object.entries(originals)) {
-    await sharp(join(folder, file)).png(png).toFile(icon(size));
-  }
+// The square Sopwith photograph comes from scripts/models/covers.html.
+const source = sharp(icon(512));
+for (const size of [64, 180, 192]) {
+  await source.clone().resize(size).png(png).toFile(size === 64 ? 'public/icons/favicon.png' : icon(size));
 }
-await sharp(icon(512)).resize(180, 180).png(png).toFile(icon(180));
+
+// Keep the outer wing tips and the corner logo inside a circular mask.
+await source.resize(328).extend({ top: 92, bottom: 92, left: 92, right: 92, background: 'white' })
+  .png(png).toFile(icon('maskable'));

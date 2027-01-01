@@ -4,12 +4,10 @@ import { createManualDiagrams } from './manualDiagrams.js';
 import './manualBook.css';
 
 function ManualCover({ model }) {
-  const { number, title, parts, focus } = kitInfo(model);
+  const { title, parts } = kitInfo(model);
   return <div className="manual-cover">
-    <header>Assembly manual <span>{number}</span></header>
-    <div className="manual-art">
-      <img src={model.cover} alt="" style={{ objectPosition: focus + '% bottom' }} />
-    </div>
+    <header>Assembly manual</header>
+    <img className="manual-art" src={model.feature} alt="" />
     <strong>{title}</strong>
     <span>{parts}</span>
   </div>;
@@ -31,7 +29,8 @@ function Page({ side, step, model, diagrams, parts, number }) {
   return (
     <div className={`manual-page ${side}`}>
       {step === -1 ? <ManualCover model={model} /> : <>
-        <Diagram diagrams={diagrams} step={step} />
+        {step < model.partIds.length ? <Diagram diagrams={diagrams} step={step} /> :
+          <img className="manual-finished" src={model.feature} alt="" />}
         <div className="manual-imprint">
           <strong>{parts.join(' + ')}</strong>
           <span>{number}</span>
@@ -66,13 +65,14 @@ export default function ManualBook({ model, codes, assets, spread, onSpreadChang
     const controller = new AbortController();
     const steps = [spread + 1, spread - 1]
       .filter((index) => index >= 1 && index <= last)
-      .flatMap((index) => [stepAt(index, 'left'), stepAt(index, 'right')]);
+      .flatMap((index) => [stepAt(index, 'left'), stepAt(index, 'right')])
+      .filter(step => step < count);
     const timer = setTimeout(() => diagrams.preload(steps, controller.signal), 80);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [diagrams, spread, last, turn, expanded]);
+  }, [diagrams, spread, last, turn, expanded, count]);
 
   function turnTo(value, progress = 0) {
     const to = clamp(value);

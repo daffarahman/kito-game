@@ -51,16 +51,27 @@ test('a fresh workshop has tools but no model kit or cash', t => {
   assert.ok(cartons.length && cartons.every(box => box.room === 1));
 });
 
+test('model kits start at $100 and cost $25 more per additional 25 parts', () => {
+  const price = parts => kitPrice({ partIds: Array(parts) });
+  assert.equal(price(1), 100);
+  assert.equal(price(50), 100);
+  assert.equal(price(51), 125);
+  assert.equal(price(75), 125);
+  assert.equal(price(76), 150);
+  assert.equal(price(125), 175);
+});
+
 test('every kit costs money and shares a wallet with paint and furniture', () => {
   for (const model of models) {
     const c = newCareer();
-    assert.equal(buyKit(c, model), c);
+    const short = { ...c, cash: kitPrice(model) - 1 };
+    assert.equal(buyKit(short, model), short);
     assert.equal(paintSet(c, 'metal'), c);
     assert.equal(orderPiece(c, 'bag'), c);
-    const paid = buyKit({ ...c, cash: 65 + kitPrice(model) }, model);
+    const first = buyKit({ ...c, cash: 65 + 2 * kitPrice(model) }, model);
+    const paid = buyKit(first, model);
     assert.equal(paid.cash, 65);
     assert.deepEqual(paid.kits, [model.slug]);
-    assert.deepEqual(buyKit(paid, model).kits, [model.slug]);
     const painted = paintSet(paintSet(paintSet(paid, 'metal'), 'basic'), 'metal');
     const delivered = orderPiece(painted, 'bag');
     assert.equal(delivered.cash, 0);
@@ -77,16 +88,20 @@ test('every kit costs money and shares a wallet with paint and furniture', () =>
   }
 });
 
-test('a first delivery job pays for a personal kit on the workshop mat', t => {
+test('four $25 delivery jobs pay for the cheapest kit on the workshop mat', t => {
   storage(t);
-  const job = startJob(newCareer(), 'freight', models);
-  const paid = finishJob(finishJob(job, 'unpack'), 'freight');
+  let paid = newCareer();
+  for (let i = 0; i < 4; i++) {
+    const job = startJob(paid, 'freight', models);
+    paid = finishJob(finishJob(job, 'unpack'), 'freight');
+  }
   assert.deepEqual(paid.kits, []);
-  const first = models.find(model => kitPrice(model) <= paid.cash);
+  const first = models.toSorted((a, b) => kitPrice(a) - kitPrice(b))[0];
+  assert.equal(kitPrice(first), 100);
   const bought = buyKit(paid, first);
   const owned = readCollection(models).filter(entry => ownsBuild(bought, entry));
   assert.deepEqual(owned.map(entry => entry.id), [first.slug]);
-  assert.equal(bought.cash, paid.cash - kitPrice(first));
+  assert.equal(bought.cash, 0);
   assert.deepEqual(readLayout(owned[0], bought.room)[keyFor(owned[0], 'box')], boxHome);
 });
 

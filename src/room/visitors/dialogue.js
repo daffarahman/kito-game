@@ -10,14 +10,14 @@ const workshop = [
 ];
 const store = [
   ['Found anything good?', 'There’s a whole rack of pocket-sized cars behind the kits.', 'The old planes by the back wall. I love the box art.'],
-  ['Any local gossip?', 'Someone’s been camping in the workshop. They even brought a lantern.', 'The cashier built that yellow Z. Ask him about it.'],
+  ['Any local gossip?', 'Someone’s been camping in the workshop. They even brought a lantern.', 'The cashier built that gold Z. Ask him about it.'],
   ['What do you collect?', 'Old issues of Scale Monthly. I’m missing just two.', 'Anything with a propeller. My shelves look like an airfield.'],
   ['Where do you take a break?', 'The tent by the planes. It’s usually quiet over there.', 'By the noodle machine. I like the smell.'],
   ['What’s in the tall glasses?', 'Hazelnut shakes from Nice Milk. The foam sticks to your nose.', 'Nice Milk. Look for the orange circle beside the coffee machine.'],
 ];
 const counter = [
   ['Where are the paints?', 'Just inside the glass doors, along the wall. Look for the colored lids.', 'By the entrance. Turn left as you come in from the workshop.'],
-  ['You built the yellow Z?', 'Sure did. Took me three tries to get the yellow right.', 'Yep. My first car kit. I nearly put the steering wheel on backwards.'],
+  ['You built the gold Z?', 'Sure did. Took me three tries to get the shine right.', 'Yep. My first car kit. I nearly put the steering wheel on backwards.'],
   ['What do you recommend?', 'The little cars on the peg rack. Easy to sneak one more onto a full shelf.', 'Try the classic planes along the back wall. I like the biplane.'],
   ['Where do I get a milkshake?', 'Over by the coffee. The red handle is for hazelnut.', 'Look for the orange Nice Milk sign on the drinks counter.'],
 ];
@@ -38,15 +38,15 @@ const stops = {
   box: ['I love opening a fresh kit.', 'What do you take out first?', 'The manual. I like to see the last page first.', 'The sprues. I want to know what I’m up against.'],
   manual: ['Hang on, I’m counting the steps.', 'Do you follow the steps in order?', 'Almost. I always skip ahead to the wheels.', 'Every single one, ever since the upside-down cockpit.'],
   sprue: ['Those little pieces look delicate.', 'How do you cut out tiny parts?', 'One little tab at a time. I keep a finger on the part.', 'Slowly, over the box lid. It catches the ones that jump.'],
-  mini: ['Just one more for the collection.', 'Which mini are you missing?', 'The little blue car. I keep buying the wrong blue.', 'The shuttle. I saved it a spot right in the middle.'],
+  mini: ['Just one more for the collection.', 'Which mini are you missing?', 'The Skyline. The one with the big rear wing.', 'The shuttle. I saved it a spot right in the middle.'],
   camp: ['I could camp here all week.', 'What would you bring?', 'A pillow. They seem to have everything else.', 'A stack of magazines and a cup of noodles.'],
   catalog: ['I remember this cover!', 'What’s inside?', 'A paint guide. I still have the page folded over.', 'A photo spread of tiny cars on a real street.'],
-  stock: ['I’m trying to pick just one.', 'What caught your eye?', 'The illustration on that top row. I’d frame it.', 'I keep coming back to the older kits.'],
+  stock: ['I’m trying to pick just one.', 'What caught your eye?', 'The photo on that top row. I’d frame it.', 'I keep coming back to the older kits.'],
   mat: ['I like watching people build.', 'Want to help?', 'I’ll keep an eye out for any pieces that go flying.', 'I’m better at cheering from this side of the table.'],
   shelf: ['Quite a stack of kits here.', 'How do you pick the next kit?', 'I close my eyes and point.', 'I pick the one I’ve had the longest. It’s only fair.'],
   display: ['Some day I’ll fill a whole cabinet.', 'How do you arrange your models?', 'Oldest to newest. You can see where I learned to paint.', 'By color. The red ones get a whole shelf.'],
   returns: ['Boxes come and go all day here.', 'Where do the boxes go?', 'Back through the glass doors to the shop.', 'Somebody carries them back to the shelves. Eventually.'],
-  checkout: ['Just waiting my turn.', 'What are you here for?', 'I want to ask about the yellow car.', 'I’m checking if the next issue of Scale Monthly is in.'],
+  checkout: ['Just waiting my turn.', 'What are you here for?', 'I want to ask about the gold car.', 'I’m checking if the next issue of Scale Monthly is in.'],
   snack: ['I can smell the hazelnuts from here.', 'What’s good here?', 'The Nice Milk shake. I always save the foam for last.', 'Try the noodles if you want something hot.'],
 };
 

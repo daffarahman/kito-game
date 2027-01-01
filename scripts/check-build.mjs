@@ -20,6 +20,17 @@ assert.equal(Object.keys(kits).length, catalog.length);
 for (const file of catalog) {
   const slug = file.split(/[\\/]/)[1];
   assert.ok(Object.keys(kits).some(path => path.startsWith('/assets/kits/' + slug + '/kit-')), slug);
+  // The printed layouts use the whole photo. Both angles must work before
+  // the player downloads a kit, with white space around the model.
+  for (const [name, aspect] of [['cover', 2], ['feature', 4 / 3]]) {
+    const path = Object.keys(shell).find(url => url.startsWith('/assets/kits/' + slug + '/' + name + '-'));
+    assert.ok(path, 'Missing offline photo ' + slug + '/' + name);
+    const { data, info: { width, height } } = await sharp('dist' + path).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.equal(width / height, aspect, path);
+    const white = i => data[3*i] >= 240 && data[3*i + 1] >= 240 && data[3*i + 2] >= 240;
+    for (let x = 0; x < width; x++) assert.ok(white(x) && white(width * (height - 1) + x), path);
+    for (let y = 0; y < height; y++) assert.ok(white(y * width) && white((y + 1) * width - 1), path);
+  }
 }
 let shared = 0, geometry = 0, downloads = 0;
 for (const path of [...Object.keys(shell), ...Object.keys(kits)]) {

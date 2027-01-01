@@ -128,7 +128,7 @@ function remarks(kind, o) {
   const name = o?.item?.name || o?.item?.model.name;
   switch (kind) {
     case 'pet': return ['Hey, little one.', 'There you are!', 'Hi, sweetie.'];
-    case 'greet': return ['Hey! Welcome to ' + shopName + '.', 'Hi! I built that yellow Z.', 'Hey! Working on a kit?', 'Hi! Have a look around.'];
+    case 'greet': return ['Hey! Welcome to ' + shopName + '.', 'Hi! I built that gold Z.', 'Hey! Working on a kit?', 'Hi! Have a look around.'];
     case 'mini': return ['That one fits in my pocket!', 'I’m collecting the whole series.'];
     case 'camp': return ['That tent looks comfy.', 'I could use a nap.'];
     case 'stock': return ['Another one for the workbench?', 'I like the box art.'];

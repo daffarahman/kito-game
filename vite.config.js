@@ -12,7 +12,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         assetFileNames({ originalFileNames }) {
-          const kit = originalFileNames[0]?.match(/^models\/([^/]+)\/(?:kit\.glb|cover\.webp|trays\.webp)$/);
+          const kit = originalFileNames[0]?.match(/^models\/([^/]+)\/(?:kit\.glb|cover\.webp|feature\.webp|trays\.webp)$/);
           return kit ? 'assets/kits/' + kit[1] + '/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]';
         },
         // Retain the large engines in the browser cache across game updates.
@@ -29,6 +29,25 @@ export default defineConfig({
     },
   },
   plugins: [wasm(), {
+    // The room needs the layout for picking and saved loose pieces before
+    // the optional kit download. Only read the GLB's JSON chunk at build time.
+    name: 'kito-part-dimensions',
+    load(id) {
+      if (!id.endsWith('/kit.glb?dimensions')) return;
+      const file = id.split('?')[0];
+      this.addWatchFile(file);
+      const bytes = readFileSync(file);
+      const { nodes, meshes, accessors } = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+      // Alphabetical order avoids repeating every part ID in the offline
+      // bundle. Node order in the GLB can differ from assembly order.
+      const sizes = nodes.sort((a, b) => a.name < b.name ? -1 : 1).map(({ mesh }) => {
+        const { min, max } = accessors[meshes[mesh].primitives[0].attributes.POSITION];
+        const sides = max.map((v, i) => Math.round((v - min[i]) * 1000)).sort((a, b) => b - a);
+        return sides;
+      });
+      return 'export default ' + JSON.stringify(sizes);
+    },
+  }, {
     name: 'kito-preload',
     apply: 'build',
     transformIndexHtml(_, { bundle }) {

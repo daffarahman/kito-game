@@ -24,7 +24,7 @@ import { drinkLogo } from './prints.js';
 
 // Textures are printed once. Wait for both local typefaces before rasterizing.
 const printFonts = Promise.allSettled([boxType, bookType].map(type => document.fonts.load('600 32px ' + type)));
-const urls = [refreshments, logo, wordmarkUrl, ...models.map(m => m.cover)];
+const urls = [refreshments, logo, wordmarkUrl, ...models.flatMap(m => [m.cover, m.feature])];
 // Start independent downloads together, before the first suspense boundary.
 useLoader.preload(TextureLoader, urls);
 useLoader.preload(modelLoader, showcase);
@@ -86,14 +86,16 @@ export function ShopAssets({ children }) {
     const size = shipping.boundingBox.getSize(new Vector3());
     shipping.translate(-center.x, -shipping.boundingBox.min.y, -center.z);
     shipping.scale(1 / size.x, 1 / size.y, 1 / size.z);
-    const [products, mark, wordmark, ...images] = art.map(t => t.image);
-    const stock = models.map((model, i) => cartonPrint(model, images[i], mark));
+    const images = new Map(urls.map((url, i) => [url, art[i].image]));
+    const mark = images.get(logo);
+    const products = images.get(refreshments);
+    const stock = models.map(model => cartonPrint(model, images.get(model.cover), mark));
     return {
       nodes, distantModels: Object.fromEntries(scenes[1].children.map(m => [m.name, m.geometry])),
-      images, mark, wordmark, shipping, cardboardMap: mesh.material.map, wear: wornPaint(),
+      images, mark, wordmark: images.get(wordmarkUrl), shipping, cardboardMap: mesh.material.map, wear: wornPaint(),
       jarLabel: paintLabel(), labels: drinks(products), milkshake: milkshakeArt(), products, stock,
       covers: new Map(models.map((model, i) => [model.cover, stock[i]])),
-      catalog: models.map((model, i) => bookPrint(model, images[i])),
+      catalog: models.map(model => bookPrint(model, images.get(model.feature))),
       carton: cartonMesh(), lid: lidMesh(), book: bookMesh(), paintBox: paintCarton(),
     };
   }, [art, nodes, scenes, cardboard]);
@@ -183,7 +185,7 @@ export function Miniature({ kit, width, ...props }) {
   });
   return <mesh ref={mesh} geometry={geometry} scale={width} position-y={-geometry.boundingBox.min.y * width}
     rotation-y={kit.category === 'car' ? Math.PI / 2 : 0} castShadow receiveShadow {...props}>
-    <meshLambertMaterial onBeforeCompile={roomLighting} flatShading vertexColors side={DoubleSide} />
+    <meshPhongMaterial onBeforeCompile={roomLighting} flatShading vertexColors side={DoubleSide} specular="#a27c4a" shininess={36} />
   </mesh>;
 }
 

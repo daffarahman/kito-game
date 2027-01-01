@@ -48,7 +48,7 @@ export function binParts({ x, z, radius, height, wall, base }) {
 }
 
 // Keep the two rooms in separate batches, even when they share a finish.
-export function furnish([atlas, brick, stone, boards], art, models, placed = fullRoom, previewSlot) {
+export function furnish([atlas, brick, stone, posters], art, models, placed = fullRoom, previewSlot) {
   const room = new Group();
   // The physics world uses the very same dimensions and rotations as the meshes.
   const solids = room.userData.solids = [];
@@ -206,7 +206,7 @@ export function furnish([atlas, brick, stone, boards], art, models, placed = ful
 
   for (const slot of printSlots) if (placed[slot]) {
     station = slot;
-    wallPrint(put, boards, printIds.indexOf(pieceId(placed[slot])), origins[slot]);
+    wallPrint(put, posters, printIds.indexOf(pieceId(placed[slot])), origins[slot]);
   }
   for (const slot of [...binSlots, undefined]) {
     if (slot && !placed[slot]) continue;

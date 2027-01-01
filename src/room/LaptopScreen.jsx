@@ -7,6 +7,7 @@ import { useOffline } from '../offline/OfflineProvider.jsx';
 import { positionAt, screen, yawAt } from './navigation.js';
 import GraphicsSettings from './GraphicsSettings.jsx';
 import { paintKits } from '../paintKits.js';
+import { findModel } from '../../models/index.js';
 import './laptopScreen.css';
 
 // Match the CSS pixel grid to the actual tilted display in the player's camera.
@@ -145,13 +146,13 @@ export default function LaptopScreen({ input, touch, prefs, setPrefs, game, onIm
       {(!page || minimized) && <DesktopClock muted={prefs.muted} toggleSound={toggleSound} downloads={() => open('kits')} />}
       <nav className="desktop-files" aria-label="Desktop" inert={maximized && !minimized && !!page}>
         <button onClick={() => onOrders('builds')}>
-          <span className="app-icon" data-app="kit" /><span>My builds</span>
+          <img className="desktop-cover builds-stack" src={findModel('su-27').feature} alt="" /><span>My builds</span>
         </button>
         {pages.map(([id, name]) =>
           <button key={id} data-app={id} title={id === 'kit' && selected ? selected.name || selected.model.name : undefined}
             data-running={page === id} aria-pressed={page === id && !minimized} onClick={() => open(id)}>
-            {id === 'kit' && selected
-              ? <span className="desktop-cover"><img src={selected.model.cover} alt="" /></span>
+            {id === 'kit'
+              ? <img className="desktop-cover" src={(selected?.model ?? findModel('sopwith-camel')).feature} alt="" />
               : <span className="app-icon" />}
             <span>{name}</span>
           </button>)}
@@ -189,7 +190,8 @@ export default function LaptopScreen({ input, touch, prefs, setPrefs, game, onIm
           <button className="room-button" onClick={onRestorePaint}>Return brushes and jars <ArrowUpRight /></button>
         </>}
         {page === 'help' && <div className="instructions">
-          <span>Walk</span><b>{touch ? 'Left stick' : 'WASD'}</b>
+          <span>Walk and push loose items</span><b>{touch ? 'Left stick' : 'WASD'}</b>
+          <span>Jump</span><b>{touch ? 'Tap Jump' : 'Space'}</b>
           <span>Look</span><b>{touch ? 'Swipe to aim' : 'Drag empty space'}</b>
           <span>Sit or stand up</span><b>{touch ? 'Tap Sit or Stand up' : 'E to sit, Space to stand'}</b>
           <span>Sit while carrying</span><b>{touch ? 'Tap the Sit action' : 'X'}</b>

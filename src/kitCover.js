@@ -1,27 +1,25 @@
-// Only the lower 400 rows of the 800 × 500 sheets are artwork. The original
-// lettering above it never goes to print, even on the smaller book covers.
+// Shared by the full-size kit photos and the lightweight shop miniatures.
+export const kitGold = '#ad7330';
 export const kitBlue = '#103677';
 export const kitYellow = '#ffda35';
 export const kitWhite = '#ffffff';
 export const boxType = '"Fredoka", sans-serif';
 export const bookType = '"Newsreader", Georgia, serif';
 
-// The series number goes on the assembly manual. Focus sets the horizontal
-// crop for magazine covers.
 const series = {
-  'space-shuttle-nasa-transport': ['01', 'Space Shuttle', 'orbit', 0],
-  'messerchmit-bf-109': ['02', 'Messerschmitt Bf 109', 'alpine', 8],
-  'curtiss-p40': ['03', 'Curtiss P-40B', 'tiger', 0],
-  'sopwith-camel': ['04', 'Sopwith Camel', 'linen', 64],
-  'su-27': ['05', 'Su-27SM Flanker', 'arctic', 92],
-  'grumman-f6f': ['06', 'F6F-5 Hellcat', 'pacific', 84],
-  'nissan-z-proto': ['07', 'Nissan Z Proto', 'tokyo', 100],
-  'nissan-skyline-r34-gtr': ['08', 'Skyline R34 GT-R', 'bayside', 0],
+  'space-shuttle-nasa-transport': ['Space Shuttle', 'orbit'],
+  'messerchmit-bf-109': ['Messerschmitt Bf 109', 'alpine'],
+  'curtiss-p40': ['Curtiss P-40B', 'tiger'],
+  'sopwith-camel': ['Sopwith Camel', 'linen'],
+  'su-27': ['Su-27SM Flanker', 'arctic'],
+  'grumman-f6f': ['F6F-5 Hellcat', 'pacific'],
+  'nissan-z-proto': ['Nissan Z Proto', 'tokyo'],
+  'nissan-skyline-r34-gtr': ['Skyline R34 GT-R', 'bayside'],
 };
 
 export function kitInfo(model) {
-  const [number, title, paint, focus] = series[model.slug] ?? ['', model.name, null, 50];
-  return { number, title, paint, focus, parts: model.partIds.length + ' parts' };
+  const [title, paint] = series[model.slug] ?? [model.name, null];
+  return { title, paint, parts: model.partIds.length + ' parts' };
 }
 
 // Reduce the whole type size for long names, preserving the letter shapes.
@@ -47,15 +45,14 @@ export function kitMark(c, mark, width, height, ink = kitYellow, paper = kitBlue
   c.restore();
 }
 
-export function printNumber(c, number, x, y, size) {
-  if (!number) return;
-  c.save();
-  c.fillStyle = kitYellow;
-  c.fillRect(x, y, size, size);
-  c.textAlign = 'center';
+export function drawManualCover(c, model, art) {
+  const { width, height } = c.canvas;
+  c.fillStyle = kitWhite;
+  c.fillRect(0, 0, width, height);
   c.fillStyle = kitBlue;
-  printText(c, number, x + size / 2, y + size * 0.7, size * 0.8, size * 0.6);
-  c.restore();
+  printText(c, kitInfo(model).title, 16, 40, width - 32, 36, bookType);
+  printText(c, 'Assembly manual', 16, 66, width - 32, 22, bookType);
+  c.drawImage(art, 0, 80, width, height - 80);
 }
 
 export function drawKitCover(canvas, model, art, mark) {
@@ -67,7 +64,7 @@ export function drawKitCover(canvas, model, art, mark) {
   c.fillStyle = kitBlue;
   printText(c, title, 176, 50, 604, 48);
   printText(c, parts, 176, 84, 604, 26, boxType, 400);
-  c.drawImage(art, 0, 100, 800, 400, 0, 100, 800, 400);
+  c.drawImage(art, 0, 100, 800, 400);
   c.restore();
   return canvas;
 }

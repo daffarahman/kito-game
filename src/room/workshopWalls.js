@@ -97,5 +97,5 @@ export function wallPrint(put, sheet, index, { w, h, d }) {
   const poster = new PlaneGeometry(w - 0.06, h - 0.06);
   const { uv } = poster.attributes;
   for (let i = 0; i < uv.count; i++) uv.setX(i, (index + uv.getX(i)) / 3);
-  put(poster, [0, 0, d/2 + 0.001], null, '#ffedd3', finish(sheet), false, false, false);
+  put(poster, [0, 0, d/2 + 0.001], null, '#ffffff', finish(sheet), false, false, false);
 }

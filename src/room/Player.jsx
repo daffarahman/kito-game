@@ -2,7 +2,7 @@ import React, { use, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Euler, MathUtils, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
 import { jobAction, jobVerbs } from './shop/jobs.js';
-import { furnitureAim, itemSlots, island, positionAt, roomBins, yawAt, roomObstacles, findTarget, seats, shelfPlacement, spawn, walk } from './navigation.js';
+import { furnitureAim, itemSlots, island, positionAt, roomBins, yawAt, findTarget, seats, shelfPlacement, spawn } from './navigation.js';
 import { at, offset, targetAt, tiltedPose, tiltedSize } from './sandbox.js';
 import { approachFit, nearestFit } from './fitting.js';
 import { frameBudget, renderDpr } from '../render/quality.js';
@@ -43,12 +43,6 @@ export default function Player({ input, preview, holder, zones, objects, placed,
   const travel = useRef(0);
   const previewing = useRef(false);
   use(physicsReady);
-  const blocks = useMemo(() => {
-    if (!placement) return roomObstacles(placed);
-    const layout = { ...placed };
-    delete layout[placement.slot];
-    return roomObstacles(layout);
-  }, [placed, placement?.slot]);
   const physics = useMemo(() => createPhysics(solids, roomBins(placed)), [solids, placed]);
   const hands = useMemo(createHands, []);
   useLayoutEffect(() => () => hands.dispose(), [hands]);
@@ -68,19 +62,23 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     };
   }, [p, physics]);
   useLayoutEffect(() => {
-    physics.sync(objects, [carried?.key, other?.key]);
+    physics.previewFurniture(placement?.slot, placed);
+  }, [physics, placement?.slot, placed]);
+  useLayoutEffect(() => {
+    physics.sync(objects, [carried?.key, other?.key], placement);
     for (const key of p.turns.keys()) {
       if (key !== carried?.key && key !== other?.key) p.turns.delete(key);
     }
     for (const [key, shape] of p.shapes) physics.shape(key, shape);
     wasMoving.current = true;
-  }, [physics, objects, carried, other, p]);
+  }, [physics, objects, carried, other, p, placement?.slot]);
 
   useLayoutEffect(() => {
     current.current = { seat, paused, placement, selecting, sensitivity, onAction, onLock, carried, other, zones, objects, onStroke, onRest, touch };
     if (touch) p.mouse.set(0, 0);
     if (paused || seat) {
       p.held.clear();
+      p.jumpRequested = false;
       p.stick.set(0, 0);
       if (document.pointerLockElement === gl.domElement) document.exitPointerLock();
     }
@@ -97,9 +95,15 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     const active = () => !current.current.paused && !current.current.seat;
     function reset() {
       p.held.clear();
+      p.jumpRequested = false;
       if (drag?.cut) { current.current.onStroke(0); p.strokeTarget = null; p.stroke = 0; }
       drag = null;
       p.stick.set(0, 0);
+      invalidate();
+    }
+    function jump() {
+      if (!active() || p.pose.stop) return;
+      p.jumpRequested = true;
       invalidate();
     }
     function toggleLock() {
@@ -160,7 +164,7 @@ export default function Player({ input, preview, holder, zones, objects, placed,
       if (hit?.object?.shop && hit.distance > 3.65) return null;
       const spot = seatTarget(hit, p.pose, p.tour?.residents, placed);
       if (spot) return furniture ? { ...spot, furniture } : spot;
-      const target = hit?.object ? targetAt(hit) : findTarget(ray.ray, state.zones, hit?.distance, p.tour?.cashierAsleep);
+      const target = hit?.object ? targetAt(hit, ray.ray.direction) : findTarget(ray.ray, state.zones, hit?.distance, p.tour?.cashierAsleep);
       if (p.tour?.cashierAway && (target?.kind === 'clerk' || target?.kind === 'sleeper')) return null;
       if (furniture) {
         if (furniture === 'laptop' && !p.screen?.hidden) return { kind: 'laptop', furniture };
@@ -324,9 +328,11 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     }
     function keydown(e) {
       if (!active() || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,select,textarea')) return;
-      if (e.code === 'Space' && p.pose.stop) {
+      if (e.code === 'Space') {
         e.preventDefault();
-        if (!e.repeat) action('stand');
+        if (e.repeat) return;
+        if (p.pose.stop) action('stand');
+        else jump();
         return;
       }
       const factor = zoomKey(e);
@@ -403,7 +409,7 @@ export default function Player({ input, preview, holder, zones, objects, placed,
       screen.addEventListener('click', screenClick, true);
     }
     canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. E to sit, talk, pick up or place. H to hear a request. X to sit while carrying. Space to stand. X to open. M to move furniture. Plus and minus to zoom, 0 to reset.');
+    canvas.setAttribute('aria-label', 'Workshop. Walk with WASD, look with arrow keys. Space to jump or stand up. E to sit, talk, pick up or place. H to hear a request. X to sit while carrying. X to open. M to move furniture. Plus and minus to zoom, 0 to reset.');
     for (const [node, event, handler] of events) node.addEventListener(event, handler);
     const stopPinch = listenForPinch(canvas, zoom, () => {
       cancelTap = true;
@@ -411,6 +417,7 @@ export default function Player({ input, preview, holder, zones, objects, placed,
       p.mouse.set(0, 0);
     }, screen);
     p.resetZoom = () => zoom(0);
+    p.requestJump = jump;
     p.invalidate = invalidate;
     p.toggleLock = toggleLock;
     p.peek = pick;
@@ -466,18 +473,13 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     if (level !== undefined) setDpr(renderDpr(size.width, size.height, window.devicePixelRatio, level));
     const dt = Math.min(delta, 0.1);
     const pose = p.pose;
+    const key = name => +p.held.has(name);
+    const right = key('KeyD') - key('KeyA') + p.stick.x;
+    const forward = key('KeyW') - key('KeyS') - p.stick.y;
     if (!seat && !paused && (p.held.size || p.stick.lengthSq())) {
-      const key = name => +p.held.has(name);
       pose.yaw += (key('ArrowLeft') - key('ArrowRight')) * 1.88 * dt / p.zoom;
       pose.pitch = clampPitch(pose.pitch + (key('ArrowUp') - key('ArrowDown')) * 1.52 * dt / p.zoom);
-      const x = pose.x, z = pose.z;
-      const right = key('KeyD') - key('KeyA') + p.stick.x;
-      const forward = key('KeyW') - key('KeyS') - p.stick.y;
-      if (pose.stop) {
-        if (right || forward) current.current.onAction('stand');
-      } else walk(pose, right, forward, dt * 2.18, blocks);
-      if (right || forward) travel.current += Math.hypot(x - pose.x, z - pose.z);
-      if (travel.current > 0.69) { travel.current = 0; onStep(); }
+      if (pose.stop && (right || forward)) current.current.onAction('stand');
       animating.current = true;
       invalidate();
     }
@@ -510,7 +512,6 @@ export default function Player({ input, preview, holder, zones, objects, placed,
       return MathUtils.lerp(a, b, blend);
     };
     camera.rotation.set(mix(camera.rotation.x, pitch), mix(yaw, next), 0, 'YXZ');
-    camera.position.set(mix(camera.position.x, goal.x), mix(camera.position.y, goal.y ?? 1.53), mix(camera.position.z, goal.z));
     camera.fov = mix(camera.fov, fov);
     camera.zoom = mix(camera.zoom, zoom);
     if (p.zoomLabel && p.zoomLabel.dataset.zoom !== String(p.zoom)) {
@@ -520,9 +521,6 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    projectLaptop(p.screen, camera, size, seat || paused || placement || selecting, placed.laptop);
-    if (p.screen) p.screen.dataset.blocked = String(!!carried || !!placement || selecting);
-    p.highlight?.();
 
     const targets = new Map();
     const aimed = !paused && !seat && (p.sites.length || isCutter(carried)) ? p.strokeTarget ?? p.peek() : null;
@@ -544,7 +542,19 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     }
     physics.slideDoor(dt, pose, p.tour?.residents ?? []);
     p.tour?.carry(targets);
-    const moving = physics.step(dt, targets);
+    const { x, z } = pose;
+    const controls = seat || paused || pose.stop ? null : { pose, right, forward, jump: p.jumpRequested };
+    p.jumpRequested = false;
+    const moving = physics.step(dt, targets, controls);
+    if (physics.grounded && (right || forward)) {
+      travel.current += Math.hypot(x - pose.x, z - pose.z);
+      if (travel.current > 0.69) { travel.current = 0; onStep(); }
+    }
+    camera.position.set(mix(camera.position.x, goal.x), mix(camera.position.y, goal.y ?? spawn.y), mix(camera.position.z, goal.z));
+    camera.updateMatrixWorld();
+    projectLaptop(p.screen, camera, size, seat || paused || placement || selecting, placed.laptop);
+    if (p.screen) p.screen.dataset.blocked = String(!!carried || !!placement || selecting);
+    p.highlight?.();
     const restore = previewing.current && !ghost;
     if (moving || wasMoving.current || restore) physics.render(p.nodes, restore);
     previewing.current = !!ghost;
@@ -568,7 +578,7 @@ export default function Player({ input, preview, holder, zones, objects, placed,
       gl.shadowMap.needsUpdate = true;
       lastShadow.current = now;
     }
-    if (moving) { animating.current = true; invalidate(); }
+    if (moving || physics.playerMoving) { animating.current = true; invalidate(); }
     if ((!moving && wasMoving.current) || performance.now() - lastSave.current > 1200) {
       onRest(physics.changes(true));
       lastSave.current = performance.now();
@@ -639,6 +649,6 @@ export default function Player({ input, preview, holder, zones, objects, placed,
 }
 
 export function createInput(start = spawn) {
-  return { pose: { ...start }, mouse: new Vector2(), held: new Set(), stick: new Vector2(),
+  return { pose: { ...start }, mouse: new Vector2(), held: new Set(), stick: new Vector2(), jumpRequested: false,
     reach: 1.18, zoom: 1, turns: new Map(), nodes: new Map(), shapes: new Map(), sites: [] };
 }

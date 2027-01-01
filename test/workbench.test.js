@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Mesh, Raycaster, Vector3 } from 'three';
+import { Color, Mesh, Raycaster, Vector3 } from 'three';
 import { loadModel } from '../scripts/models/load.mjs';
 import { createServer } from 'vite';
 import { createTrays } from '../models/trays.js';
@@ -13,26 +13,66 @@ import { buildUrl, displayArea, moveBuild, newCopy, readCollection, readSelectio
   readShelfOrder, rememberSelection, roomUrl, saveCopy, saveShelfOrder, shelfPage, shelves } from '../src/collection.js';
 import { createSave, importSave, parseSave, previewSave } from '../src/saves.js';
 import { paintInventory, paintKey, paintKits, readPaintInventory } from '../src/paintKits.js';
-import { kitInfo } from '../src/kitCover.js';
+import { drawManualCover, kitGold, kitInfo } from '../src/kitCover.js';
 import { sprues } from '../src/room/sandbox.js';
-import { railTop, sprueGeometry } from '../src/room/sprueGeometry.js';
-import { bookMesh, cartonMesh, cartonPrint, lidMesh } from '../src/room/shop/packaging.js';
-import { blisterParts } from '../src/room/shop/minis.js';
+import { gateGeometry, numberFlags, sprueGates, sprueGeometry } from '../src/room/sprueGeometry.js';
+import { span, depth, tabWidth } from '../src/room/sprueLayout.js';
+import { pieceFrame } from '../src/room/fitting.js';
+import { bookMesh, bookPrint, cartonMesh, cartonPrint, lidMesh } from '../src/room/shop/packaging.js';
+import { blisterParts, miniCard } from '../src/room/shop/minis.js';
 
 // Load the real catalog, including its image and geometry URL imports.
 const vite = await createServer({ server: { middlewareMode: true, watch: null },
   appType: 'custom', optimizeDeps: { noDiscovery: true } });
 const { models, findModel } = await vite.ssrLoadModule('/models/index.js').finally(() => vite.close());
 
-test('each manual has a distinct series number and matching paint guide', () => {
+test('each kit has a matching paint guide', () => {
   const editions = models.map(kitInfo);
-  assert.equal(new Set(editions.map(e => e.number)).size, models.length);
   assert.equal(new Set(editions.map(e => e.paint)).size, models.length);
-  for (const { number, title, paint, focus } of editions) {
-    assert.match(number, /^\d{2}$/);
+  for (const { title, paint } of editions) {
     assert.doesNotMatch(title, /\//);
-    assert.ok(focus >= 0 && focus <= 100);
     assert.equal(paintKits.find(k => k.id === paint)?.jars.length, 8);
+  }
+});
+
+test('packaging prints whole photos at their original aspect ratios', t => {
+  const canvas = { getContext: () => context };
+  const photos = [];
+  const context = {
+    canvas, clearRect() {}, save() {}, restore() {}, fillRect() {}, fillText() {},
+    measureText: () => ({ width: 0 }),
+    drawImage(image, ...rect) { if (image.aspect) photos.push([image.aspect, rect]); },
+  };
+  globalThis.document = { createElement: () => canvas };
+  t.after(() => { delete globalThis.document; });
+  const wide = { aspect: 2 }, feature = { aspect: 4 / 3 };
+  for (const model of models) {
+    photos.length = 0;
+    canvas.width = 560;
+    canvas.height = 360;
+    drawManualCover(context, model, wide);
+    cartonPrint(model, wide, {}).dispose();
+    bookPrint(model, feature).dispose();
+    miniCard(model, wide, {}).dispose();
+    assert.equal(photos.length, 4);
+    for (const [aspect, rect] of photos) {
+      assert.equal(rect.length, 4, 'no source cropping');
+      assert.equal(rect[2] / rect[3], aspect, model.slug);
+    }
+  }
+});
+
+test('manual covers print just the model title and assembly heading on white', () => {
+  for (const model of models) {
+    const labels = [], fills = [];
+    drawManualCover({
+      canvas: { width: 560, height: 360 }, drawImage() {},
+      fillRect() { fills.push(this.fillStyle); },
+      measureText: () => ({ width: 0 }),
+      fillText: text => labels.push(text),
+    }, model, {});
+    assert.deepEqual(labels, [kitInfo(model).title, 'Assembly manual'], model.slug);
+    assert.deepEqual(fills, ['#ffffff'], model.slug);
   }
 });
 
@@ -54,28 +94,81 @@ test('box fronts and both edge labels print only the title and parts count', t =
   }
 });
 
-test('every sprue has rounded corners, open part slots and rails under its numbers', () => {
+test('round runners, open bays and supported number tabs on every sprue', () => {
   const trays = models.flatMap(model => sprues(model).trays);
   const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
-  for (const rows of new Set(trays.map(tray => tray.rows))) {
-    const frame = new Mesh(sprueGeometry(rows));
-    function height(x, z) {
+  for (const tray of trays) {
+    const frame = new Mesh(sprueGeometry(tray));
+    const { tabs, numbers } = numberFlags(tray);
+    const flags = new Mesh(tabs, frame.material);
+    function height(x, z, mesh = frame) {
       ray.ray.origin.set(x, 0.1, z);
-      return ray.intersectObject(frame, false)[0]?.point.y;
+      return ray.intersectObject(mesh, false)[0]?.point.y;
     }
+    const crown = height(0, -depth / 2);
+    assert.equal(height(-0.262, depth / 2, flags), undefined, 'bottom runner stays clear');
+    assert.ok(crown > tray.height / 2 + 0.003 && crown < tray.height / 2 + 0.004);
+    assert.ok(height(0, -depth / 2 - 0.003) < crown - 0.001);
+    assert.equal(height(0, -depth / 2 - 0.005), undefined);
     for (const x of [-1, 1]) for (const z of [-1, 1]) {
-      assert.equal(height(x * 0.329, z * 0.165), undefined);
-      assert.ok(Math.abs(height(x * 0.321, z * 0.159) - railTop) < 1e-6);
+      assert.equal(height(x * span / 2, z * depth / 2), undefined);
+      assert.ok(height(x * (span / 2 - 0.006), z * (depth / 2 - 0.006)));
     }
-    for (const tray of trays.filter(tray => tray.rows === rows)) {
-      for (const { x, z, w, d, code } of tray.slots) {
-        assert.equal(height(x, z), undefined, code);
-        assert.ok(Math.abs(height(x - w * 0.29, z - d / 2) - railTop) < 1e-6, code);
+    for (const [i, slot] of tray.slots.entries()) {
+      const { x, z, w, d, top, label, code, size } = slot;
+      assert.equal(height(x, z), undefined, code);
+      assert.ok(height(label, top), code);
+      const face = height(label, top + 0.0095, flags);
+      assert.ok(face > tray.height / 2 && face < tray.height / 2 + 0.001, code);
+      assert.ok(slot.gate.x - label > tabWidth(code) / 2 + 0.003, code);
+      for (const side of [-1, 1]) {
+        const edge = label + side * (tabWidth(code) / 2 - 0.0001);
+        assert.ok(Math.abs(height(edge, top + 0.0164, flags) - face) < 1e-7, code);
+      }
+      assert.ok(w >= size[0] + 0.02 && d >= size[2] + 0.033 && size[1] < tray.height, code);
+      assert.ok(Math.abs(x) + w / 2 <= span / 2 + 1e-8 && top + d <= depth / 2 + 1e-8);
+      for (const b of tray.slots.slice(0, i)) {
+        assert.ok(Math.abs(x - b.x) >= (w + b.w) / 2 - 1e-8 ||
+          Math.abs(z - b.z) >= (d + b.d) / 2 - 1e-8, code + ' overlaps ' + b.code);
       }
     }
+    numbers.dispose();
+    tabs.dispose();
     frame.geometry.dispose();
     frame.material.dispose();
   }
+});
+
+test('thin raised part numbers fit both faces of the tab, including three-digit codes', () => {
+  for (const code of ['01', '23', '45', '67', '89', '100', '125']) {
+    const tray = { height: 0.012, slots: [{ label: 0, top: -0.0095, code }] };
+    const { tabs, numbers } = numberFlags(tray);
+    tabs.computeBoundingBox();
+    numbers.computeBoundingBox();
+    const { min, max } = numbers.boundingBox;
+    assert.ok(min.y > 0 && min.y < tabs.boundingBox.min.y - 0.0004, code);
+    assert.ok(max.y < tray.height && max.y > tabs.boundingBox.max.y + 0.0004, code);
+    assert.ok(min.x > tabs.boundingBox.min.x && max.x < tabs.boundingBox.max.x, code);
+    assert.ok(min.z > tabs.boundingBox.min.z && max.z < tabs.boundingBox.max.z, code);
+    assert.ok(numbers.attributes.position.array.every(Number.isFinite));
+    tabs.dispose();
+    numbers.dispose();
+  }
+});
+
+test('sprues give major parts more room and keep mirrored sets together across copies', () => {
+  const model = findModel('space-shuttle-nasa-transport');
+  const [first] = sprues(model).trays;
+  assert.deepEqual(sprues({ ...model }).trays[0], first);
+  const shell = first.slots.find(s => s.id === 'carrier-shell-l');
+  const window = first.slots.find(s => s.id === 'carrier-window-l-2');
+  assert.ok(shell.size[0] > 5 * window.size[0]);
+  assert.ok(shell.w > 3 * window.w && window.w >= 0.05);
+  const wings = sprues(findModel('messerchmit-bf-109')).trays[1];
+  const left = wings.slots.find(s => s.id === 'lower-wing-l');
+  const right = wings.slots.find(s => s.id === 'lower-wing-r');
+  assert.ok(left.x < 0 && right.x > 0 && Math.abs(left.z - right.z) < 0.01);
+  assert.ok(wings.bars.some(([x, , end]) => x === 0 && end === 0));
 });
 
 test('the removed lid keeps the same print as the box, separate from its edge labels', () => {
@@ -95,7 +188,7 @@ test('the removed lid keeps the same print as the box, separate from its edge la
   }
 });
 
-test('shop miniatures share their vertices and colours with a lightweight distant mesh', async () => {
+test('shop miniatures share their vertices and plain brown-gold finish at both distances', async () => {
   const { scene, scenes, parser } = await loadModel('showcase.glb');
   assert.equal(scene.children.length, models.length);
   assert.equal(scenes[1].children.length, models.length);
@@ -103,6 +196,8 @@ test('shop miniatures share their vertices and colours with a lightweight distan
     const mesh = scene.getObjectByName(model.slug);
     assert.ok(mesh?.geometry.index.count > 0, model.slug);
     assert.equal(mesh.geometry.attributes.color.count, mesh.geometry.attributes.position.count);
+    const gold = new Color(kitGold).toArray();
+    assert.ok(mesh.geometry.attributes.color.array.every((v, i) => Math.abs(v - gold[i % 3]) < 1e-6), model.slug);
     assert.deepEqual(parser.json.asset.extras[model.slug], model.credit);
     const far = scenes[1].getObjectByName(model.slug + '-far').geometry;
     assert.equal(far.attributes.position, mesh.geometry.attributes.position);
@@ -125,9 +220,27 @@ for (const model of models) {
     assert.ok(parser.json.extensionsRequired.includes('EXT_meshopt_compression'));
     assert.equal(scene.children.length, model.partIds.length);
     assert.equal(model.cover, '/models/' + model.slug + '/cover.webp');
+    assert.equal(model.feature, '/models/' + model.slug + '/feature.webp');
     assert.equal(model.trays, '/models/' + model.slug + '/trays.webp');
     const kit = { fitted: [] };
     const entry = { model, kit };
+    const parts = Object.fromEntries(scene.children.map(mesh => [mesh.name, mesh]));
+    for (const tray of sprues(model).trays) {
+      for (const slot of tray.slots) {
+        const mesh = parts[slot.id];
+        const dims = mesh.geometry.boundingBox.getSize(new Vector3()).toArray()
+          .map(v => Math.round(v * 1000)).sort((a, b) => b - a);
+        assert.deepEqual(model.dimensions[slot.id], dims, slot.id);
+        const { size } = pieceFrame(mesh, slot);
+        assert.ok(size[0] < slot.w && size[1] <= tray.height && size[2] < slot.d, slot.id);
+      }
+      const gates = sprueGates(tray, parts);
+      const intact = gateGeometry(gates, tray.slots), empty = gateGeometry(gates, []);
+      assert.ok(intact.attributes.position.array.every(Number.isFinite));
+      assert.ok(empty.index.count > 0 && empty.index.count < intact.index.count);
+      intact.dispose();
+      empty.dispose();
+    }
     assert.equal(displayArea(entry), 'shelf');
     for (const id of model.partIds) {
       assert.equal(nextPart(model, kit.fitted), id);
@@ -148,21 +261,18 @@ for (const model of models) {
     assert.ok(trays.length > 1 && trays.every(({ ids }) => ids.length > 0));
     assert.deepEqual(trays.flatMap(({ ids }) => ids), model.partIds);
     assert.equal(new Set(Object.values(codes)).size, model.partIds.length);
-    for (const { letter, ids } of trays) {
-      assert.equal(codes[ids[0]], letter + '01');
-      assert.equal(codes[ids.at(-1)], letter + String(ids.length).padStart(2, '0'));
-    }
+    model.partIds.forEach((id, i) => assert.equal(codes[id], String(i + 1).padStart(2, '0')));
   });
 }
 
 const skyline = findModel('nissan-skyline-r34-gtr');
 const { trays, codes } = createTrays(skyline);
-test('Skyline numbers match the six tray groups', () => {
+test('Skyline numbers run across the six tray groups', () => {
   assert.deepEqual(trays.map((tray) => tray.ids.length), [7, 18, 16, 26, 27, 28]);
-  assert.equal(codes.underbody, 'A01');
-  assert.equal(codes.tailpipe, 'A07');
-  assert.equal(codes['tyre-fl'], 'F03');
-  assert.equal(codes['cap-rr'], 'F28');
+  assert.equal(codes.underbody, '01');
+  assert.equal(codes.tailpipe, '07');
+  assert.equal(codes['tyre-fl'], '97');
+  assert.equal(codes['cap-rr'], '122');
 });
 
 test('removal follows all installed dependencies once, even across trays', () => {

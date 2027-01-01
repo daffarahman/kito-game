@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { bin, halfRoom } from './navigation.js';
+import { bin, halfRoom, spawn, walkDirection } from './navigation.js';
 import { door, enclosure, inBin, leafZ, nearDoor, shop, storeBin } from './shop/layout.js';
 
 // The browser streams a separate WASM file alongside the artwork. Node's
@@ -21,11 +21,12 @@ const propGroup = 0x0001ffff, flyingGroup = 0x0002ffff, visitorGroup = 0x0004000
 // A retracting cutter must clear newly freed parts without launching them.
 // Reserve membership bit 8 for the held tool and omit it from loose parts' mask.
 const heldCutterGroup = 0x0008ffff, partGroup = propGroup & ~0x0008;
+const playerBit = 0x0010;
 function collisionGroups(entry) {
   if (entry.flight) return flyingGroup;
-  if (entry.object.type === 'part') return partGroup;
-  if (entry.object.type === 'cutter' && entry.held) return heldCutterGroup;
-  return propGroup;
+  const group = entry.object.type === 'part' ? partGroup
+    : entry.object.type === 'cutter' && entry.held ? heldCutterGroup : propGroup;
+  return entry.held || entry.preview ? group & ~playerBit : group;
 }
 
 function updateGroups(entry) {
@@ -107,6 +108,65 @@ function guide(body, goal, speed) {
   return true;
 }
 
+const walkSpeed = 2.18, jumpSpeed = 4.25;
+const halfHeight = 0.85, halfWidth = 0.22, bevel = 0.08;
+
+function createPlayer(world, pose) {
+  const feet = Math.max(0, (pose.y ?? spawn.y) - spawn.y);
+  const body = world.createRigidBody(RigidBodyDesc.dynamic().lockRotations().setCcdEnabled(true)
+    .setTranslation(pose.x, feet + halfHeight, pose.z));
+  // Round the edges so the box slides over sleeping bags and along corners.
+  // The motor handles braking. Friction against a wall mustn't arrest a fall.
+  const collider = world.createCollider(ColliderDesc.roundCuboid(
+    halfWidth - bevel, halfHeight - bevel, halfWidth - bevel, bevel)
+    .setMass(4).setCollisionGroups((playerBit << 16) | 0xffff)
+    .setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+    .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min), body);
+  const force = new Vector3();
+  const player = { body, pose, grounded: false, moving: true, jump: false, drive, afterStep };
+
+  function drive(direction) {
+    const velocity = body.linvel();
+    const acceleration = player.grounded ? 20 : 5;
+    force.set(direction.x * walkSpeed - velocity.x, 0, direction.z * walkSpeed - velocity.z);
+    body.resetForces(false);
+    if (force.lengthSq() > 0.000001) {
+      force.clampLength(0, acceleration * dt).multiplyScalar(body.mass() / dt);
+      // Small corrections on top of a light prop must let the stack sleep.
+      body.addForce(force, !!(direction.x || direction.z));
+    }
+  }
+
+  function supported(velocity) {
+    if (body.isSleeping()) return player.grounded;
+    if (Math.abs(velocity.y) > 0.25) return false;
+    let grounded = false;
+    world.contactPairsWith(collider, other => {
+      world.contactPair(collider, other, (manifold, flipped) => {
+        // Only a surface supporting our feet can grant another jump.
+        if (manifold.numSolverContacts() && manifold.normal().y * (flipped ? 1 : -1) > 0.65) grounded = true;
+      });
+    });
+    return grounded;
+  }
+
+  function afterStep() {
+    const velocity = body.linvel();
+    player.grounded = supported(velocity);
+    if (player.jump && player.grounded) {
+      body.applyImpulse({ x: 0, y: body.mass() * jumpSpeed, z: 0 }, true);
+      player.grounded = false;
+    }
+    player.jump = false;
+    const { x, y, z } = body.translation();
+    pose.x = x;
+    pose.y = spawn.y + y - halfHeight;
+    pose.z = z;
+    player.moving = !player.grounded || Math.hypot(velocity.x, velocity.z) > 0.005;
+  }
+  return player;
+}
+
 export function createPhysics(solids = [], bins = [bin]) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = dt;
@@ -152,6 +212,7 @@ export function createPhysics(solids = [], bins = [bin]) {
   }
   let accumulator = 0, elapsed = 0;
   let active = true;
+  let player;
 
   function attach(entry) {
     active = true;
@@ -167,7 +228,7 @@ export function createPhysics(solids = [], bins = [bin]) {
     body.wakeUp();
   }
 
-  function sync(objects, held = []) {
+  function sync(objects, held = [], placement) {
     active = true;
     const live = new Set(objects.map(o => o.key));
     for (const [key, e] of entries) {
@@ -200,6 +261,12 @@ export function createPhysics(solids = [], bins = [bin]) {
       }
       // A layout refresh may have replaced or repositioned the scene node.
       e.renderedAsleep = false;
+      const preview = !!placement && (object.rack === placement.slot || object.shelf === placement.slot ||
+        Object.hasOwn(placement.contents, key));
+      if (preview !== !!e.preview) {
+        e.preview = preview;
+        updateGroups(e);
+      }
       const heldNow = e.courier || held.includes(key);
       if (heldNow !== !!e.held) {
         e.held = heldNow;
@@ -208,7 +275,7 @@ export function createPhysics(solids = [], bins = [bin]) {
         // Let bristles enter a jar or touch a model without tipping it over.
         if (object.type === 'brush') e.body.collider(0).setSensor(heldNow);
         if (heldNow) { e.place = null; endFlight(e); }
-        if (object.type === 'cutter') updateGroups(e);
+        updateGroups(e);
         e.body.setGravityScale(heldNow || e.place ? 0 : 1, true);
         // Contacts can be sleeping as a group when their support is lifted.
         const position = new Vector3().copy(e.body.translation());
@@ -222,6 +289,7 @@ export function createPhysics(solids = [], bins = [bin]) {
     const e = entries.get(object.key);
     if (!e || e.held || e.flight || e.place || !object.shop || moved(poseOf(e.body), object.pos)) return false;
     e.held = e.courier = true;
+    updateGroups(e);
     if (e.body.isFixed()) e.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     // A purchased kit follows its customer's hands through the exterior
     // wall. The same wall still contains player-held and thrown objects.
@@ -251,7 +319,7 @@ export function createPhysics(solids = [], bins = [bin]) {
     e.held = e.courier = false;
     if (body.collider(0).isSensor()) body.collider(0).setSensor(false);
     endFlight(e);
-    if (e.object.type === 'cutter') updateGroups(e);
+    updateGroups(e);
     e.place = goal && !direction ? { goal: { ...goal, y: goal.y + 0.025 }, until: elapsed + 0.62 } : null;
     body.setGravityScale(e.place ? 0 : 1, true);
     body.setLinvel(zero, true);
@@ -318,13 +386,24 @@ export function createPhysics(solids = [], bins = [bin]) {
       contents.set(id, { linear: body.velocityAtPoint(position), angular: body.angvel() });
     }
   }
-  function step(delta, targets = new Map()) {
-    if (!active && !targets.size) return false;
+  function step(delta, targets = new Map(), controls) {
+    // Sitting and scripted relocations replace the pose. Never carry momentum
+    // or a queued jump into another view.
+    if (controls?.pose !== player?.pose) {
+      if (player) world.removeRigidBody(player.body);
+      player = controls ? createPlayer(world, controls.pose) : null;
+      active = true;
+    }
+    if (controls?.jump) player.jump = true;
+    if (player && (player.jump || controls.right || controls.forward)) player.moving = true;
+    if (!active && !targets.size && !player?.moving) return false;
+    const direction = player && walkDirection(player.pose.yaw, controls.right ?? 0, controls.forward ?? 0);
     accumulator += Math.min(delta, 0.1);
     let moving = accumulator < dt && targets.size > 0;
     while (accumulator >= dt) {
       elapsed += dt;
       accumulator -= dt;
+      player?.drive(direction);
       for (const [key, target] of targets) {
         const e = entries.get(key);
         if (e?.held && guide(e.body, target, 5.7)) moving = true;
@@ -350,6 +429,7 @@ export function createPhysics(solids = [], bins = [bin]) {
         body.setTranslation(pos, false);
       }
       world.step(events);
+      player?.afterStep();
       events.drainCollisionEvents(contact);
       for (const e of flights) checkPass(e);
     }
@@ -361,7 +441,7 @@ export function createPhysics(solids = [], bins = [bin]) {
   }
   function cast(ray, reach = 24, fixedOnly = false) {
     const hit = world.castRayAndGetNormal(new RAPIER.Ray(ray.origin, ray.direction), reach, true,
-      undefined, propGroup, undefined, undefined, collider => fixedOnly ? collider.parent()?.isFixed() : !entries.get(collider.parent()?.userData)?.held);
+      undefined, propGroup, undefined, player?.body, collider => fixedOnly ? collider.parent()?.isFixed() : !entries.get(collider.parent()?.userData)?.held);
     if (!hit) return null;
     const entry = entries.get(hit.collider.parent()?.userData);
     return { furniture: furniture.get(hit.collider.handle), object: entry?.object, pose: entry && poseOf(entry.body), distance: hit.timeOfImpact,
@@ -390,6 +470,15 @@ export function createPhysics(solids = [], bins = [bin]) {
   }
   return {
     sync, reset, release, spill, step, cast, changes, trashContents, visitors, lift, slideDoor,
+    get grounded() { return !!player?.grounded; },
+    get playerMoving() { return !!player?.moving; },
+    previewFurniture(slot, placed) {
+      for (const [handle, key] of furniture) {
+        const hidden = slot && (key === slot || placed[key]?.surface === slot);
+        world.getCollider(handle).setCollisionGroups(hidden ? propGroup & ~playerBit : propGroup);
+      }
+      active = true;
+    },
     launch(key, linear) { contents.set(key, { linear, angular: { x: -4.8, y: 2.1, z: 1.2 } }); },
     get opening() { return opening; },
     borrowed: key => !!entries.get(key)?.courier,

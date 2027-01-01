@@ -137,12 +137,6 @@ export function mat(laminate) {
       c.stroke();
     }
     border(c, '#d8e6bc', w, h, 30, 2);
-    fill(c, '#387568', 1184, 819, 320, 110);
-    c.fillStyle = '#daebc4';
-    c.font = 'bold 40px monospace';
-    c.fillText('KITO   A2', 1228, 880);
-    c.font = '16px monospace';
-    c.fillText('SELF-HEALING CUTTING MAT', 1228, 908);
     c.globalCompositeOperation = 'multiply';
     c.drawImage(laminate.image, 0, 0, w, h);
   });

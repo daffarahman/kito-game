@@ -293,7 +293,7 @@ export default function Workbench({ item, onSaveBuild, savedColors, onSaveColor,
     returnedPart.current = selected;
     setKit((previous) => detachParts(previous, removal));
     setLastFit(null);
-    setTray(codes[selected][0]);
+    setTray(trays.find(t => t.ids.includes(selected)).letter);
     setDrawer('compact');
     selectPart(null);
     setDialog(null);

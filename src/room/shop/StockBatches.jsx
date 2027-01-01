@@ -15,9 +15,8 @@ function Batch({ items, input }) {
   const { type, kit } = items[0];
   const mini = useMemo(() => {
     if (type !== 'mini') return null;
-    const index = models.indexOf(kit);
     const parts = blisterParts(kit, art.nodes[kit.slug].geometry, art.distantModels[kit.slug + '-far'].index);
-    return { ...parts, map: miniCard(kit, art.images[index], art.mark) };
+    return { ...parts, map: miniCard(kit, art.images.get(kit.cover), art.mark) };
   }, [kit, type, art]);
   useEffect(() => () => {
     if (mini) Object.values(mini).forEach(asset => asset.dispose());
@@ -28,7 +27,7 @@ function Batch({ items, input }) {
   const ref = name => node => { meshes.current[name] = node; };
   if (mini) return <>
     <instancedMesh ref={ref('main')} args={[mini.card, undefined, items.length]} renderOrder={-1}>
-      <meshLambertMaterial onBeforeCompile={roomLighting} map={mini.map} emissiveMap={mini.map} emissive="#515450" />
+      <meshLambertMaterial onBeforeCompile={roomLighting} map={mini.map} emissiveMap={mini.map} emissive="#777777" />
     </instancedMesh>
     <instancedMesh ref={ref('cover')} args={[mini.cover, undefined, items.length]}>
       <meshPhongMaterial onBeforeCompile={roomLighting} color="#c8efff" specular="#ffffff" shininess={54} transparent opacity={0.18} depthWrite={false} />
@@ -37,13 +36,15 @@ function Batch({ items, input }) {
       <meshBasicMaterial transparent map={art.wear} opacity={0.25} depthWrite={false} />
     </instancedMesh>
     {[mini.toy, mini.far].map((toy, i) => <instancedMesh key={i} ref={ref(i ? 'far' : 'near')} args={[toy, undefined, items.length]}>
-      <meshLambertMaterial onBeforeCompile={roomLighting} flatShading vertexColors side={DoubleSide} color={[1.75, 1.75, 1.75]} />
+      <meshPhongMaterial onBeforeCompile={roomLighting} flatShading vertexColors side={DoubleSide}
+        specular="#a27c4a" shininess={36} color={[1.75, 1.75, 1.75]} />
     </instancedMesh>)}
   </>;
   const map = type === 'cardboard' ? art.cardboardMap : art[type][models.indexOf(kit)];
+  const emissive = type === 'cardboard' ? '#3d403c' : type === 'catalog' ? '#999999' : '#777777';
   return ['main', 'casters'].map(name =>
     <instancedMesh key={name} ref={ref(name)} args={[geometry, undefined, items.length]} renderOrder={-1} castShadow={name === 'casters'} receiveShadow>
-      <meshLambertMaterial onBeforeCompile={roomLighting} map={map} emissiveMap={map} emissive={type === 'catalog' ? '#707070' : '#3d403c'} />
+      <meshLambertMaterial onBeforeCompile={roomLighting} map={map} emissiveMap={map} emissive={emissive} />
     </instancedMesh>);
 }
 

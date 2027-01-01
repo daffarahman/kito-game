@@ -50,7 +50,7 @@
   background: linear-gradient(to right, #241e1859, #382d2126 19%, #443b3210 44%, transparent);
 }
 .manual-page.left::after { inset-inline: auto 0; transform: scaleX(-1); }
-.manual-page canvas { display: block; width: 100%; height: 84%; object-fit: contain; }
+.manual-page canvas, .manual-finished { display: block; width: 100%; height: 84%; object-fit: contain; }
 .manual-imprint {
   display: flex;
   align-items: center;
@@ -77,25 +77,9 @@
   padding-left: 4cqw;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   font-size: 3.8cqw;
 }
-.manual-cover header span {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  aspect-ratio: 1;
-  background: #ffda35;
-  border: 1px solid #000;
-  font: 600 6cqw/1 Fredoka, sans-serif;
-}
-/* The sheet includes a legacy header above the illustration. */
-.manual-art { height: 100%; overflow: hidden; display: flex; align-items: end; }
-.manual-art img {
-  width: 100%;
-  height: 125%;
-  object-fit: cover;
-}
+.manual-art { width: 100%; height: 100%; object-fit: contain; }
 .manual-cover strong, .manual-cover > span { padding-inline: 4cqw; }
 .manual-cover strong { font-size: 4cqw; font-weight: 600; text-wrap: balance; }
 .manual-cover > span { align-self: start; font-size: max(12px, 2.8cqw); }

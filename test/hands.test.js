@@ -53,7 +53,7 @@ function setup(t) {
 test('the cutter and sleeve leave the selected sprue part visible while zooming and squeezing', t => {
   const { camera, player, right, frame } = setup(t);
   const tool = player.nodes.get(cutter.key);
-  const slot = { x: 0, z: 0, d: 0.32 / 3 };
+  const slot = { gate: { x: 0, y: 0.019, z: -0.04 } };
   const tray = { x: 0, y: -0.019, z: 0 };
   const ray = new Raycaster();
   // Conservative bounds in cutter coordinates for both open and closed poses.

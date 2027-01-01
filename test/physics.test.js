@@ -114,7 +114,7 @@ test('the mat supports thin parts from older saves, flipped parts and stacked pa
   const [x, , z] = cuttingMat.position;
   const mesh = new Mesh(new PlaneGeometry(1, 0.35).translate(1, 0, 0));
   mesh.geometry.computeBoundingBox();
-  const frame = pieceFrame(mesh, { w: 0.11, d: 0.08 });
+  const frame = pieceFrame(mesh, { size: [0.088, 0, 0.0308] });
   const part = (key, y) => ({ key, type: 'part', size: [0.1, 0.038, 0.07], pos: at(x, y, z) });
   const bottom = part('old', island.top - 0.002);
   const top = part('flipped', 0.89);
@@ -297,6 +297,10 @@ test('aiming resolves the correct gate on a tilted and rotated sprue, excluding 
   const point = new Vector3().copy(offset(pose, slot.x, 0.03, slot.z));
   const object = { type: 'sprue', tray, item: entry };
   assert.equal(targetAt({ pose, point, object }).slot.id, 'b');
+  const direction = new Vector3(-0.8, -0.6, 0).applyQuaternion(new Quaternion(...pose.q));
+  const entryPoint = new Vector3().copy(offset(pose, slot.x + slot.w / 2 - 0.001, tray.height / 2, slot.z))
+    .addScaledVector(direction, -tray.height / 1.2);
+  assert.equal(targetAt({ pose, point: entryPoint, object }, direction).slot, slot);
   object.item = { ...entry, kit: { ...EMPTY_KIT, cut: ['b'] } };
   assert.equal(targetAt({ pose, point, object }).slot, undefined);
 });

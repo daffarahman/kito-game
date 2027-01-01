@@ -1,5 +1,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { createTrays } from '../../models/trays.js';
+import { layoutSprue } from './sprueLayout.js';
 import { mates, sectionsOf } from '../workbench/kit.js';
 import { origins, itemSlots, positionAt, yawAt, bin, binSlots, tableSlots, halfRoom, island, plinth, rackPosition } from './navigation.js';
 import { counter, featureRack, inBin, shop, storeBin } from './shop/layout.js';
@@ -13,22 +14,12 @@ export const cutterHome = at(island.bench + 0.63, 0.835, 0.26, -0.4);
 export const brushKeys = ['brush:0', 'brush:1'];
 export const modelWidth = 0.66;
 
-const half = 0.5;
 const cache = new WeakMap();
 
 export function sprues(model) {
   if (!cache.has(model)) {
     const { trays, codes } = createTrays(model);
-    for (const tray of trays) {
-      const cols = Math.ceil(Math.sqrt(tray.ids.length * 1.87));
-      const rows = Math.ceil(tray.ids.length / cols);
-      const w = 0.624 / cols, d = 0.32 / rows;
-      tray.slots = tray.ids.map((id, i) => ({
-        id, code: codes[id], w, d, x: (i % cols + half) * w - 0.312, z: (Math.floor(i / cols) + half) * d - 0.16,
-      }));
-      tray.rows = rows;
-    }
-    cache.set(model, { trays, codes });
+    cache.set(model, { trays: trays.map(tray => layoutSprue(tray, codes, model)), codes });
   }
   return cache.get(model);
 }
@@ -152,7 +143,7 @@ export function unpackRemaining(item, pose, layout) {
     const key = keyFor(item, 'sprue', tray.letter);
     if (key in layout) continue;
     result[key] = offset(pose, 0, height, 0);
-    height += 0.041;
+    height += tray.height + 0.003;
   }
   const key = keyFor(item, 'manual');
   if (!(key in layout)) result[key] = offset(pose, 0, height, 0);
@@ -238,11 +229,11 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
     if (placed('manual')) add('manual', [0.47, 0.014, 0.303], placed('manual'));
     for (const tray of trays) {
       const pos = placed('sprue', tray.letter);
-      if (pos) add('sprue', [0.664, 0.038, 0.356], pos, tray.letter, { tray });
+      if (pos) add('sprue', [0.664, tray.height, 0.356], pos, tray.letter, { tray });
       for (const slot of tray.slots) {
         if (!kit.cut?.includes(slot.id) || kit.fitted.includes(slot.id)) continue;
-        const part = placed('part', slot.id) ?? offset(pos ?? sectionHome(0, room), slot.x, pos ? 0.039 : 0, slot.z);
-        add('part', [slot.w * 0.84, 0.038, slot.d * 0.76], part, slot.id, { slot, ids: [slot.id] });
+        const part = placed('part', slot.id) ?? offset(pos ?? sectionHome(0, room), slot.x, pos ? tray.height + 0.004 : 0, slot.z);
+        add('part', slot.size.map(v => Math.max(0.003, v)), part, slot.id, { slot, ids: [slot.id] });
       }
     }
     for (const [section, ids] of sectionsOf(kit).entries()) {
@@ -262,12 +253,19 @@ export function objectsInRoom(items, boxes, display, layout, selected, bottles =
 
 // Resolve the precise sprue slot in local space, even if a collision has
 // tipped the frame onto its side or turned it upside down.
-export function targetAt(hit) {
+export function targetAt(hit, direction) {
   const { object, pose, point, distance } = hit;
-  const local = point.clone().sub(pose).applyQuaternion(new Quaternion(...pose.q).invert());
+  const inverse = new Quaternion(...pose.q).invert();
+  const local = point.clone().sub(pose).applyQuaternion(inverse);
   const inside = object.inside && local.y > 0.09 && Math.abs(local.x) < 0.335 && Math.abs(local.z) < 0.18
     ? object.inside : null;
-  const slot = object.tray?.slots.find(s => Math.abs(s.x - local.x) < s.w / 2 && Math.abs(s.z - local.z) < s.d / 2
+  // The ray hits the outside of the collider first. Continue it to the
+  // runner plane so a slanted view still picks the part under the cursor.
+  if (object.tray && direction) {
+    const ray = direction.clone().applyQuaternion(inverse);
+    if (Math.abs(ray.y) > 0.1) local.addScaledVector(ray, (object.tray.height / 2 - local.y) / ray.y);
+  }
+  const slot = object.tray?.slots.find(s => Math.abs(s.x - local.x) < s.w / 2 && local.z >= s.top && local.z < s.top + s.d
     && !object.item.kit.cut?.includes(s.id) && !object.item.kit.fitted.includes(s.id));
   return { kind: 'object', object, inside, slot, distance };
 }

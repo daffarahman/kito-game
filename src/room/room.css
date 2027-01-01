@@ -333,6 +333,20 @@
   transform: none !important;
   font-size: 20px;
 }
+.field-hud .jump {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: 88px;
+  height: 50px;
+  background: #0009;
+  border: 2px solid #fffa;
+  font-size: 22px;
+  touch-action: none;
+}
+.studio[data-touch=true] .field-hud:has(.jump) .room-actions {
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 58px);
+}
 .studio[data-touch=true] .room-actions kbd { display: none; }
 .studio[data-touch=true] .room-actions button { min-width: 44px; min-height: 46px; flex: 1 auto; padding-inline: 8px; }
 .studio[data-touch=true] .object-prompt:not([data-reading=true]) > div { flex-direction: row-reverse; }

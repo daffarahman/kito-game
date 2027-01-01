@@ -4,6 +4,7 @@ import {
   Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget,
 } from 'three';
 import { attachmentPoint } from './attachment.js';
+import { kitGold } from '../kitCover.js';
 
 const WIDTH = 512;
 const HEIGHT = 608;
@@ -102,8 +103,8 @@ export function createManualDiagrams(model, { meshes, renderer }) {
   const paper = new WebGLRenderTarget(WIDTH, HEIGHT, { samples: 4 });
   paper.texture.colorSpace = SRGBColorSpace;
   const finish = { side: DoubleSide, specular: 0x242424, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
-  const assembled = new MeshPhongMaterial({ ...finish, color: 0xbbb9b3 });
-  const loose = new MeshPhongMaterial({ ...finish, color: 0x666662 });
+  const assembled = new MeshPhongMaterial({ ...finish, color: kitGold });
+  const loose = new MeshPhongMaterial({ ...finish, color: 0x49443f });
   const ink = new LineBasicMaterial({ color: 0x383734 });
   const pieces = model.partIds.map((id) => {
     const mesh = new Mesh(meshes[id].geometry, assembled);

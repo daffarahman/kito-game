@@ -29,7 +29,7 @@ export function cartonPrint(model, art, mark) {
 }
 
 export function bookPrint(model, art) {
-  const { title, paint, focus } = kitInfo(model);
+  const { title, paint } = kitInfo(model);
   const set = paintKits.find(kit => kit.id === paint);
   return print(book.width, book.height, (c, w, h) => {
     c.imageSmoothingQuality = 'high';
@@ -40,9 +40,7 @@ export function bookPrint(model, art) {
     printText(c, 'Scale Monthly', w / 2, 47, w - 24, 40, bookType);
     c.textAlign = 'left';
 
-    // Crop the painting around the subject, without the box masthead.
-    const crop = 400 * w / 240;
-    c.drawImage(art, (800 - crop) * focus / 100, 100, crop, 400, 0, 64, w, 240);
+    c.drawImage(art, 0, 64, w, 240);
     printText(c, title, 16, 348, 288, 34, bookType);
     printText(c, set ? 'Paint guide · ' + set.name : 'Build and paint guide', 16, 378, 288, 20, bookType);
     if (set) {

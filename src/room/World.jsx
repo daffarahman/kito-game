@@ -29,12 +29,12 @@ import StockBatches from './shop/StockBatches.jsx';
 import workshop from '../assets/textures/workshop.webp';
 import brick from '../assets/textures/red-brick.webp';
 import stone from '../assets/textures/black-stone.webp';
-import boards from '../assets/textures/chalkboards.webp';
+import posters from '../assets/textures/posters.webp';
 import { profileName, renderDpr } from '../render/quality.js';
 import { paintSleeve } from './paintArt.js';
 
 const signFont = document.fonts.load('700 32px "Barlow Semi Condensed"').catch(() => []);
-const surfaces = [workshop, brick, stone, boards];
+const surfaces = [workshop, brick, stone, posters];
 useLoader.preload(TextureLoader, surfaces);
 const fixtures = [tables, machines, supplies, shelter, chair, decor];
 useLoader.preload(modelLoader, fixtures);
@@ -87,11 +87,14 @@ const Room = memo(function Room({ room, shadowSize, placed = fullRoom }) {
   </>;
 });
 
-function LampLight({ entry }) {
+function LampLight({ entry, shadowSize }) {
   const target = useMemo(() => new Object3D(), []);
   return <>
     <primitive object={target} position={arrayAt('lamp', entry, [island.bench, cuttingMat.top, cuttingMat.position[2]])} />
-    <spotLight target={target} position={arrayAt('lamp', entry, [island.bench - 0.46, 1.41, -0.54])} color="#ffd797"
+    {/* The room-wide map is too coarse to resolve the sprue runners. */}
+    <spotLight key={shadowSize} target={target} position={arrayAt('lamp', entry, [island.bench - 0.46, 1.41, -0.54])} color="#ffd797"
+      castShadow={!!shadowSize} shadow-mapSize={[shadowSize, shadowSize]} shadow-intensity={0.7}
+      shadow-camera-near={0.15} shadow-normalBias={0.0025} shadow-bias={-0.0006}
       intensity={4.4} distance={1.95} angle={0.82} penumbra={0.82} />
   </>;
 }
@@ -125,7 +128,7 @@ function Habitat(props) {
   const computer = <LaptopModel placement={positionAt('laptop', layout.laptop, notebook)} preview={follows('laptop')} />;
   const lid = <PaintLid kit={props.paintKit} mark={art.mark} entry={layout.paint} />;
   const lights = moving => itemSlots.lamp.filter(key => layout[key] && follows(key) === moving)
-    .map(key => <LampLight key={key} entry={layout[key]} />);
+    .map(key => <LampLight key={key} entry={layout[key]} shadowSize={key === 'lamp' ? props.graphics.shadows / 2 : 0} />);
   return <><Room placed={props.placed} room={draft ?? room} shadowSize={props.graphics.shadows} />
     {!follows('laptop') && computer}
     {!follows('paint') && lid}

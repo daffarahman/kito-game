@@ -1,0 +1,168 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Kito kit photographs</title>
+<style>
+  body { background: #ddd; font: 16px system-ui; }
+  section { display: flex; gap: 8px; margin-block: 8px; }
+  img { display: block; height: 25vw; }
+</style>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import '../../src/print.css';
+import { models } from '../../models/index.js';
+import { modelLoader } from '../../src/render/modelLoader.js';
+import { materialProps } from '../../src/workbench/partMaterial.js';
+import { bookType, kitBlue, kitGold, kitMark, kitWhite, printText } from '../../src/kitCover.js';
+import logo from '../../src/assets/brand/kito.svg';
+
+// Azimuth and elevation for the wide box print and the magazine portrait.
+const views = {
+  'space-shuttle-nasa-transport': [[56, 19], [-37, 33]],
+  'messerchmit-bf-109': [[43, 22], [-34, 36]],
+  'curtiss-p40': [[-44, 20], [42, 34]],
+  'sopwith-camel': [[-47, 9], [42, 24]],
+  'su-27': [[-59, 19], [32, 30]],
+  'grumman-f6f': [[37, 18], [-40, 34]],
+  'nissan-z-proto': [[-56, 13], [34, 24]],
+  'nissan-skyline-r34-gtr': [[49, 12], [-141, 22]],
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.8;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const key = new THREE.DirectionalLight(0xfff4df, 2.25);
+key.position.set(3, 8, 6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.normalBias = 0.018;
+key.shadow.radius = 12;
+const rim = new THREE.DirectionalLight(0xd9e7ee, 1.28);
+rim.position.set(-6, 2, -4);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshBasicMaterial({ toneMapped: false }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor, key, rim, new THREE.HemisphereLight(0xf1f3e6, 0x6d7975, 1.12));
+const finish = new THREE.MeshPhysicalMaterial(materialProps({
+  color: kitGold, finish: 'metallic', gloss: 60, opacity: 1,
+}));
+finish.envMapIntensity = 0.76;
+
+function photograph(kit, [azimuth, elevation, roll = 0], width, height) {
+  const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 40);
+  camera.position.setFromSphericalCoords(15, THREE.MathUtils.degToRad(90 - elevation), THREE.MathUtils.degToRad(azimuth));
+  camera.lookAt(0, 0, 0);
+  camera.rotateZ(THREE.MathUtils.degToRad(roll));
+  camera.updateMatrixWorld();
+
+  // Fit the actual silhouette, including wingtips, rather than the much
+  // larger corners of a rotated bounding box.
+  const frame = new THREE.Box2();
+  const p = new THREE.Vector3();
+  for (const part of kit.children) {
+    const vertices = part.geometry.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      p.fromBufferAttribute(vertices, i).applyMatrix4(part.matrixWorld).project(camera);
+      frame.expandByPoint(p);
+    }
+  }
+  const size = frame.getSize(new THREE.Vector2());
+  const center = frame.getCenter(new THREE.Vector2());
+  camera.zoom = Math.min(1.84 / size.x, 1.72 / size.y);
+  camera.setViewOffset(width, height, center.x * camera.zoom * width / 2, -center.y * camera.zoom * height / 2, width, height);
+  renderer.setSize(width * 2, height * 2);
+  renderer.render(scene, camera);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const c = canvas.getContext('2d');
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(renderer.domElement, 0, 0, width, height);
+  // Keep contact shadows under the tyres and pick out recessed parts.
+  const ao = new GTAOPass(scene, camera, width * 2, height * 2, {}, { radius: 0.55, thickness: 0.8, samples: 24 });
+  ao.normalMaterial.side = THREE.DoubleSide;
+  ao.output = GTAOPass.OUTPUT.Denoise;
+  ao.renderToScreen = true;
+  ao.render(renderer);
+  c.save();
+  c.globalCompositeOperation = 'multiply';
+  c.globalAlpha = 0.68;
+  c.drawImage(renderer.domElement, 0, 0, width, height);
+  c.restore();
+  ao.dispose();
+  return canvas;
+}
+
+function save(section, path, canvas) {
+  const link = document.createElement('a');
+  link.download = path.split('/').pop();
+  link.href = path.endsWith('.png') ? canvas.toDataURL() : canvas.toDataURL('image/webp', 0.94);
+  const preview = new Image();
+  preview.src = link.href;
+  link.append(preview, path);
+  section.append(link);
+}
+
+// The three framed prints use the same order as the wall slots.
+const posters = [
+  ['sopwith-camel', [-61, 46], 'Just one', 'more kit.'],
+  ['nissan-z-proto', [26, 47], 'But first,', 'coffee.'],
+  ['space-shuttle-nasa-transport', [25, 59], 'Good things', 'take time.'],
+];
+const sheet = document.createElement('canvas');
+sheet.width = 448 * posters.length;
+sheet.height = 672;
+const paper = sheet.getContext('2d');
+const mark = new Image();
+let icon;
+mark.src = logo;
+await Promise.all([mark.decode(), document.fonts.load('600 68px ' + bookType)]);
+paper.fillStyle = kitWhite;
+paper.fillRect(0, 0, sheet.width, sheet.height);
+paper.fillStyle = kitBlue;
+paper.textAlign = 'center';
+for (const { slug, geometry } of models) {
+  const { scene: kit } = await modelLoader.loadAsync(geometry);
+  for (const part of kit.children) {
+    part.material = finish;
+    part.castShadow = part.receiveShadow = true;
+  }
+  scene.add(kit);
+  floor.position.y = new THREE.Box3().setFromObject(kit, true).min.y;
+  const section = document.createElement('section');
+  document.body.append(section);
+  const [wide, portrait] = views[slug];
+  save(section, slug + '/cover.webp', photograph(kit, wide, 1024, 512));
+  save(section, slug + '/feature.webp', photograph(kit, portrait, 640, 480));
+  if (slug === 'sopwith-camel') {
+    floor.visible = false;
+    icon = photograph(kit, [-44, -6, -42], 512, 512);
+    floor.visible = true;
+    const badge = document.createElement('canvas');
+    badge.width = 190;
+    badge.height = 72;
+    kitMark(badge.getContext('2d'), mark, badge.width, badge.height, kitBlue, kitWhite);
+    icon.getContext('2d').drawImage(badge, 306, 420);
+  }
+  const index = posters.findIndex(([id]) => id === slug);
+  if (index >= 0) {
+    const [, view, first, second] = posters[index];
+    paper.save();
+    paper.translate(index * 448, 0);
+    printText(paper, first, 224, 92, 412, 72, bookType);
+    printText(paper, second, 224, 160, 412, 72, bookType);
+    paper.drawImage(photograph(kit, view, 448, 416), 0, 180);
+    paper.drawImage(mark, 175, 610, 98, 35);
+    paper.restore();
+  }
+  scene.remove(kit);
+  for (const part of kit.children) part.geometry.dispose();
+}
+save(document.body, 'posters.webp', sheet);
+save(document.body, 'kito-512.png', icon);
+renderer.dispose();
+</script>

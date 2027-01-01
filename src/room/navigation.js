@@ -91,14 +91,20 @@ export function clearPose(pose, blocks) {
   return spawn;
 }
 
+export function walkDirection(yaw, right, forward) {
+  const length = Math.max(1, Math.hypot(right, forward));
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  return { x: (right * cos - forward * sin) / length, z: -(forward * cos + right * sin) / length };
+}
+
+// Layout checks can trace a route using just the padded floor plan.
 export function walk(pose, right, forward, distance, blocks = obstacles) {
-  const stride = distance / Math.max(1, Math.hypot(right, forward));
-  const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
+  const direction = walkDirection(pose.yaw, right, forward);
   const atWall = Math.abs(pose.z - door.z) > door.half - 0.25;
   const left = atWall && pose.x > door.x ? door.x + 0.25 : 0.25 - halfRoom;
   const rightEdge = atWall && pose.x < door.x ? door.x - 0.25 : shop.right - 0.25;
-  const x = MathUtils.clamp(pose.x + (right * cos - forward * sin) * stride, left, rightEdge);
-  const z = MathUtils.clamp(pose.z - (forward * cos + right * sin) * stride, 0.25 - halfRoom, halfRoom - 0.25);
+  const x = MathUtils.clamp(pose.x + direction.x * distance, left, rightEdge);
+  const z = MathUtils.clamp(pose.z + direction.z * distance, 0.25 - halfRoom, halfRoom - 0.25);
   if (clear(x, pose.z, blocks)) pose.x = x;
   if (clear(pose.x, z, blocks)) pose.z = z;
 }

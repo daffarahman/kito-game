@@ -8,7 +8,7 @@ Choose **Continue** to load your local save. **New Game** asks before deleting K
 
 ## Earning money and furnishing the workshop
 
-New games start with $0 and no model kits. Your desk has a laptop, lamp and cutting mat. Look on the floor beside it for the paint box and brushes. Walk through the glass doors and ask the cashier **Any work today?** or take a job from a visitor. Once you've earned enough, ask the cashier **What can I buy?** for kits, furniture and paint sets. Kits cost $20–35 each and arrive on your cutting mat. Use **My builds → To bench** on the laptop to bring a project back to the mat.
+New games start with $0 and no model kits. Your desk has a laptop, lamp and cutting mat. Look on the floor beside it for the paint box and brushes. Walk through the glass doors and ask the cashier **Any work today?** or take a job from a visitor. Once you've earned enough, ask the cashier **What can I buy?** for kits, furniture and paint sets. Kits cost $100 to $175 depending on the part count and arrive on your cutting mat. Use **My builds → To bench** on the laptop to bring a project back to the mat.
 
 When your hands are free and you have no job, a visitor may walk up and ask for help. Press **H**, tap their name or talk to them to hear the request. You can accept the quoted price, pass or keep walking. Only one job is offered at a time. The agreed price stays the same after a reload. There’s no deadline.
 
@@ -43,7 +43,8 @@ Walk up to the laptop and click or tap its desktop icons to change settings, che
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
-| Walk | WASD | Left stick |
+| Walk and push loose objects | WASD | Left stick |
+| Jump | Space | Tap Jump |
 | Look around | Drag empty space, arrow keys or F for mouse look | Swipe to aim |
 | Zoom view | + / −, or scroll with empty hands, brush or cutter. Shift + scroll while holding an item | Pinch over the object |
 | Reset view | 0 | Tap the zoom level in the room, or Tools → Reset view at the bench |
@@ -156,15 +157,15 @@ The service worker caches the game, physics engine, shared models, artwork and l
 
 ## Preparing assets
 
-The favicon and installed app use the **04 Turquoise** in-game capture. The original [square](public/icons/kito-512.png), [round layout](public/icons/kito-maskable.png) and [Android launcher](public/icons/kito-192.png) exports are stored as lossless PNGs. Run `pnpm prepare-icons` to rebuild the Apple Home Screen icon from the square export. Supply the extracted `Kito-Sopwith-PSX` directory as an argument to refresh all three exports first.
-
-Each kit in `models/<slug>/` has a `source.glb`, a kit-specific `prepare.mjs`, the generated `kit.glb`, a `cover.webp`, a `trays.webp` sheet and its part definitions in `parts.js`. Keep the slug and mesh names stable. Existing saves and download URLs use them. Source GLBs retain the geometry, node order and attribution needed for conversion. The Nissan Z also needs its lettering mask and the Bf 109 needs its bind pose. Source GLBs stay out of the production build.
+Each kit in `models/<slug>/` has a `source.glb`, a kit-specific `prepare.mjs`, the generated `kit.glb`, two photos, a `trays.webp` sheet and its part definitions in `parts.js`. Keep the slug and mesh names stable. Existing saves and download URLs use them. Source GLBs retain the geometry, node order and attribution needed for conversion. The Nissan Z also needs its lettering mask and the Bf 109 needs its bind pose. Source GLBs stay out of the production build.
 
 Run `pnpm prepare-kit` after changing geometry. It regenerates all eight kits and the shop miniatures in `models/showcase.glb`. For one kit, run its `prepare.mjs` with Node and then `node scripts/models/showcase.mjs`. Commit the generated GLBs with the source change. Meshopt compresses the geometry while retaining full-precision positions and individual part pivots. The browser and tests share the decoder in `src/render/modelLoader.js`.
 
 The shop uses two levels of detail in `models/showcase.glb`. The second scene shares the original positions and colours and uses a smaller index buffer for each distant model. Moving closer or zooming in switches back to the detailed mesh. Run `node scripts/models/showcase.mjs` to regenerate both levels together.
 
-Use an 800 × 500 WebP for each cover. The bottom 400 rows supply the original illustration. The game prints the header using the series data in `src/kitCover.js`. Tray sheets are 304 pixels wide with a 57-pixel row for each tray in manual order. The build groups these files by kit in `dist/assets/kits/`. Only the playable kit GLBs need a separate offline download.
+Run `pnpm dev` and open [the kit photo page](scripts/models/covers.html) at `/scripts/models/covers.html`. It loads the assembled kits with the workbench material, applies the brown-gold finish from `src/kitCover.js` and frames each view against white. Save each linked photo under its indicated kit folder. Boxes, mini cards and closed manuals use `cover.webp` (1024 × 512). Scale Monthly, the manual reader and the laptop use `feature.webp` (640 × 480). The game adds the lettering separately. Tray sheets are 304 pixels wide with a 57-pixel row for each tray in manual order. The build groups these files by kit in `dist/assets/kits/`. Only the playable kit GLBs need a separate offline download.
+
+The same page renders the workshop prints and app icon. Save `posters.webp` in `src/assets/textures/` and refresh the furniture thumbnails below. Save the square Sopwith shot as `public/icons/kito-512.png` and run `pnpm prepare-icons` to rebuild the favicon, launcher and maskable icons.
 
 The optimized files in `models/room/` and `models/characters/` are ready to use. To rebuild them, run `pnpm prepare-room <originals-directory>` on original downloads arranged as in [room.mjs](scripts/models/room.mjs). Keep the four original visitor files under `models/characters/` within that directory. Keep the remaining inputs at its root. The importer selects used meshes, removes unused maps and clips, compresses geometry with Meshopt and encodes textures as WebP. Preserve the laptop’s 1024 px wallpaper atlas and named hinge groups.
 

@@ -1,7 +1,7 @@
 import React, { memo, Suspense, useEffect, useMemo, useLayoutEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { Color, DoubleSide, Matrix4, Vector3 } from 'three';
-import { bookType, boxType, kitBlue, kitInfo, kitWhite, printNumber, printText } from '../kitCover.js';
+import { bookType, drawManualCover, kitBlue, kitWhite, printText } from '../kitCover.js';
 import { createManualDiagrams } from '../workbench/manualDiagrams.js';
 import { brushKeys, sprues } from './sandbox.js';
 import { pieceFrame } from './fitting.js';
@@ -9,14 +9,15 @@ import { RenderBoundary, useKitParts } from '../workbench/KitParts.jsx';
 import { partPaint } from '../workbench/finishes.js';
 import { Block, Carton, ModelObject, LidPrint, useObjectShape } from './KitObjects.jsx';
 import { print } from './surfaces.js';
-import { cornerGeometry, railPrintGeometry, railWidth, sprueGeometry } from './sprueGeometry.js';
+import { cornerGeometry, gateGeometry, numberFlags, sprueGates, sprueGeometry } from './sprueGeometry.js';
 import { Merchandise, useShop } from './shop/Merchandise.jsx';
 
 const flat = [-Math.PI / 2, 0, 0];
-const rail = '#647987';
+const plastic = { color: '#c0cccf', roughness: 0.43 };
 
 function Pages({ model, page }) {
   const renderer = useThree(s => s.gl);
+  const photo = useShop().images.get(model.feature);
   const meshes = useKitParts(model);
   const diagrams = useMemo(() => createManualDiagrams(model, { meshes, renderer }), [model, meshes, renderer]);
   const map = useMemo(() => print(1080, 684, (c, w, h) => {
@@ -29,12 +30,13 @@ function Pages({ model, page }) {
       const step = page + i;
       const id = model.partIds[step];
       const x = 14 + i * 540;
-      c.drawImage(diagrams.page(step), x, 9);
+      if (id) c.drawImage(diagrams.page(step), x, 9);
+      else c.drawImage(photo, x, 121, 512, 384);
       c.fillStyle = kitBlue;
       const caption = id ? codes[id] + '   ' + model.parts[id].name : 'Complete';
       printText(c, caption, x + 4, 660, 500, 32, bookType);
     }
-  }), [diagrams, model, page]);
+  }), [diagrams, model, page, photo]);
   useEffect(() => () => map.dispose(), [map]);
   useEffect(() => () => diagrams.dispose(), [diagrams]);
   return <group>
@@ -46,17 +48,8 @@ function Pages({ model, page }) {
 }
 
 function Manual({ model }) {
-  const art = useShop().covers.get(model.cover).image;
-  const cover = useMemo(() => print(560, 360, (c, w, h) => {
-    const { title, number } = kitInfo(model);
-    c.fillStyle = kitWhite;
-    c.fillRect(0, 0, w, h);
-    c.fillStyle = kitBlue;
-    printText(c, title, 16, 40, 448, 36, bookType);
-    printText(c, 'Assembly manual', 16, 66, 448, 22, bookType);
-    printNumber(c, number, 480, 0, 80);
-    c.drawImage(art, 0, 100, 800, 400, 0, 80, w, 280);
-  }), [model, art]);
+  const art = useShop().images.get(model.cover);
+  const cover = useMemo(() => print(560, 360, c => drawManualCover(c, model, art)), [model, art]);
   useEffect(() => () => cover.dispose(), [cover]);
   return <>
     <Block size={[0.47, 0.014, 0.303]} position={[0, 0.007, 0]} color="#f0ead8" />
@@ -75,39 +68,28 @@ const Piece = memo(function Piece({ mesh, item, slot, hot, attached, held, input
   return <>
     <group position-y={attached ? 0 : lift} scale={scale} rotation={rotation}>
       <mesh geometry={mesh.geometry} position={center} castShadow receiveShadow>
-        <meshLambertMaterial color={hot ? '#ffffff' : attached ? '#b1c9cb' : paint.color}
-          emissive={hot ? '#555555' : '#000000'} side={DoubleSide} flatShading />
+        {attached ? <meshStandardMaterial {...plastic} side={DoubleSide} emissive={hot ? '#666666' : '#000000'} />
+          : <meshLambertMaterial color={hot ? '#ffffff' : paint.color}
+              emissive={hot ? '#555555' : '#000000'} side={DoubleSide} flatShading />}
       </mesh>
     </group>
     {!attached && !held && <LooseFrame size={frame.size} hot={hot} />}
   </>;
 });
 
-function SprueRails({ tray, remaining }) {
-  const { rows } = tray;
-  const frame = useMemo(() => sprueGeometry(rows), [rows]);
-  const ink = useMemo(() => railPrintGeometry(rows), [rows]);
-  useEffect(() => () => { frame.dispose(); ink.dispose(); }, [frame, ink]);
-  const map = useMemo(() => print(1536, (rows + 1) * 40, (c, w) => {
-    c.fillStyle = '#ffffff';
-    c.font = '600 32px ' + boxType;
-    c.textAlign = 'center';
-    for (const slot of tray.slots) {
-      const x = (slot.x - slot.w * 0.29) / 0.664 * w + w / 2;
-      const row = Math.floor((slot.z + 0.16) / slot.d);
-      c.fillText(slot.code.slice(1), x, row * 40 + 31);
-    }
-    c.textAlign = 'left';
-    c.fillText(tray.letter + '    ' + remaining + ' of ' + tray.ids.length, 80, rows * 40 + 31);
-  }), [tray, rows, remaining]);
-  useEffect(() => () => map.dispose(), [map]);
+function SprueRails({ tray, parts, active }) {
+  const frame = useMemo(() => sprueGeometry(tray), [tray]);
+  const { tabs, numbers } = useMemo(() => numberFlags(tray), [tray]);
+  const stems = useMemo(() => sprueGates(tray, parts), [tray, parts]);
+  const gates = useMemo(() => gateGeometry(stems, active), [stems, active]);
+  useEffect(() => () => { frame.dispose(); tabs.dispose(); numbers.dispose(); }, [frame, tabs, numbers]);
+  useEffect(() => () => gates.dispose(), [gates]);
   return <>
-    <mesh geometry={frame} castShadow receiveShadow>
-      <meshLambertMaterial color={rail} />
-    </mesh>
-    <mesh geometry={ink}>
-      <meshBasicMaterial map={map} transparent toneMapped={false} depthWrite={false}
-        polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+    {[frame, gates, tabs].map((geometry, i) => <mesh key={i} geometry={geometry} castShadow receiveShadow>
+      <meshStandardMaterial {...plastic} />
+    </mesh>)}
+    <mesh geometry={numbers} castShadow receiveShadow>
+      <meshStandardMaterial color="#7d898e" roughness={0.53} />
     </mesh>
   </>;
 }
@@ -116,18 +98,13 @@ function Sprue({ item, tray, parts, hot }) {
   const { kit } = item;
   const active = useMemo(() => tray.slots.filter(({ id }) => !kit.cut?.includes(id) && !kit.fitted.includes(id)),
     [tray, kit.cut, kit.fitted]);
-  const frames = useMemo(() => active.map(slot => ({
-    x: slot.x, y: 0.02, z: slot.z, w: slot.w * 0.88, d: slot.d - railWidth - 0.008, hot: hot === slot,
-  })), [active, hot]);
+  const frames = useMemo(() => hot && [{ x: hot.x, y: hot.gate.y, z: hot.z, hot: true,
+    w: hot.size[0] + 0.012, d: Math.max(0.025, hot.size[2] + 0.012) }], [hot]);
   return <>
-    <SprueRails tray={tray} remaining={active.length} />
-    {!!frames.length && <PartFrames frames={frames} />}
-    {active.map(slot => <group key={slot.id} position={[slot.x, 0.018, slot.z]}>
-      <Block position={[0, 0, -slot.d * 0.27]} size={[0.006, 0.006, slot.d * 0.54]}
-        color={hot === slot ? '#111111' : rail} />
-      {parts && <Piece mesh={parts[slot.id]} item={item} slot={slot} hot={hot === slot} attached />}
-      {hot === slot && <Block position={[0, 0.019, -slot.d * 0.37]}
-        size={[0.02, 0.004, 0.009]} color="#ffffff" />}
+    <SprueRails tray={tray} parts={parts} active={active} />
+    {frames && <PartFrames frames={frames} />}
+    {parts && active.map(slot => <group key={slot.id} position={[slot.x, tray.height / 2, slot.z]}>
+      <Piece mesh={parts[slot.id]} item={item} slot={slot} hot={hot === slot} attached />
     </group>)}
   </>;
 }
@@ -150,15 +127,18 @@ function Contents({ available, ...props }) {
 }
 
 function OpenBox({ object, available }) {
-  const { item, size: [w, , d], inside } = object;
+  const { item, size: [w, h, d], inside } = object;
+  // Seat even a thick cowling just inside the lip of the open carton.
+  const insert = inside?.tray ? h - inside.tray.height : 0.106;
   return <>
     <Block position={[0, 0.004, 0]} size={[w, 0.008, d]} color="#ae916c" />
     {[-1, 1].map(s => <group key={s}>
       <Block position={[s * w / 2, 0.061, 0]} size={[0.008, 0.122, d]} color="#edd6b1" />
       <Block position={[0, 0.061, s * d / 2]} size={[w, 0.122, 0.008]} color="#e0bd96" />
     </group>)}
-    {inside && <group position-y={0.106}>
-      <Block size={[0.665, 0.087, 0.357]} color="#9cabb3" position={[0, -0.053, 0]} />
+    {inside && <group position-y={insert}>
+      <Block size={[0.665, insert - 0.008, 0.357]} color={inside.tray ? '#647987' : '#9cabb3'}
+        position={[0, -(insert - 0.008) / 2, 0]} />
       {inside.tray ? <Contents item={item} tray={inside.tray} available={available} /> : <Manual model={item.model} />}
     </group>}
   </>;
@@ -223,7 +203,7 @@ function Cutter({ jaws }) {
   </group>;
 }
 
-// Draw the corner marks for a whole sprue in one call. They stay in the
+// Draw the selection corners in one call. They stay in the
 // part's local space and never add colliders or intercept the picking ray.
 function PartFrames({ frames }) {
   const ref = useRef(null);
@@ -304,7 +284,7 @@ export const LooseObject = memo(function LooseObject({ object, page, active, hel
   return <group ref={root}
     position={[pos.x, pos.y, pos.z]} rotation={[0, pos.yaw, 0]}>
     <Suspense fallback={null}>{body}</Suspense>
-    {active && !held && !object.rack && !object.shelf && type !== 'part' && type !== 'paintPack' &&
+    {active && !active.slot && !held && !object.rack && !object.shelf && type !== 'part' && type !== 'paintPack' &&
       <Footprint size={footprint} />}
   </group>;
 });

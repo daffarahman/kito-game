@@ -13,7 +13,7 @@ import { wallPrint } from '../../src/room/workshopWalls.js';
 import { bin, origins, printIds } from '../../src/room/navigation.js';
 import { mat, samples } from '../../src/room/surfaces.js';
 import workshop from '../../src/assets/textures/workshop.webp';
-import prints from '../../src/assets/textures/chalkboards.webp';
+import prints from '../../src/assets/textures/posters.webp';
 
 const sources = await Promise.all(['tables','vending','camping','tent','seating','decor'].map(async name => {
   const { scene } = await modelLoader.loadAsync('/models/room/' + name + '.glb');

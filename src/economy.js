@@ -143,7 +143,7 @@ export function buyPaint(c, id) {
   return { ...c, active: id, cash: c.cash - setPrice, spares: [...spares, id] };
 }
 
-export const kitPrice = model => 10 + Math.ceil(model.partIds.length / 25) * 5;
+export const kitPrice = model => 100 + Math.ceil(Math.max(0, model.partIds.length - 50) / 25) * 25;
 export const buildPay = model => Math.min(150, 25 + model.partIds.length);
 export const contractPay = (model, painted) => buildPay(model) + (painted ? 50 : 0);
 export const salePrice = model => buildPay(model) - 10;

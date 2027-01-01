@@ -67,11 +67,12 @@ const layouts = {
 export function createTrays({ slug, partIds }) {
   const layout = layouts[slug] ?? [[partIds[0], 'Parts']];
   const starts = layout.map(([id]) => partIds.indexOf(id));
-  const codes = {};
+  // Numbers are unique across the kit. Letters still identify the physical
+  // frames, bins and saved positions independently of the part numbers.
+  const codes = Object.fromEntries(partIds.map((id, i) => [id, String(i + 1).padStart(2, '0')]));
   const trays = layout.map(([, name], index) => {
     const letter = String.fromCharCode(65 + index);
     const ids = partIds.slice(starts[index], starts[index + 1]);
-    ids.forEach((id, slot) => { codes[id] = letter + String(slot + 1).padStart(2, '0'); });
     return { letter, name, ids };
   });
   return { trays, codes };

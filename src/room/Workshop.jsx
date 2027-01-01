@@ -475,7 +475,7 @@ export default function Workshop({ item, game, commit: saveCareer, initialLayout
     const { kit } = entry;
     if (carried?.type !== 'cutter' || !slot || kit.cut?.includes(slot.id) || kit.fitted.includes(slot.id)) return;
     const key = keyFor(entry, 'part', slot.id);
-    patch({ [key]: offset(p.physics.pose(object), slot.x, 0.045, slot.z) });
+    patch({ [key]: offset(p.physics.pose(object), slot.x, object.tray.height + 0.007, slot.z) });
     onSaveBuild(entry.id, entry.model, { ...kit, cut: [...(kit.cut ?? []), slot.id] });
     play('snip');
     p.tour?.react('cut', object, p.physics.pose(object));
@@ -717,8 +717,10 @@ export default function Workshop({ item, game, commit: saveCareer, initialLayout
       if (page) return setDialogue(page);
     }
     if (who.clerk) {
-      chat.pages = ['kits', career.job || career.contract ? 'builds' : 'ask'];
-      chat.choices = ['What can I buy?', chat.pages[1] === 'ask' ? 'Any work today?' : 'About my job…', ...chat.choices];
+      const options = { kits: 'What can I buy?' };
+      if (!career.job && !career.contract) options.ask = 'Any work today?';
+      chat.pages = Object.keys(options);
+      chat.choices = [...Object.values(options), ...chat.choices];
     }
     setDialogue(chat);
   }
@@ -740,18 +742,16 @@ export default function Workshop({ item, game, commit: saveCareer, initialLayout
     changeJob(offer);
   }
   function answer(index) {
-    if (index >= 0 && index < dialogue.pages?.length) {
-      if (dialogue.pages[index] === 'ask') {
-        const page = request(dialogue.person);
-        if (page) return setDialogue(page);
-      }
+    const action = dialogue.pages?.[index];
+    if (action === 'kits') {
       p.tour?.endTalk();
       setDialogue(null);
-      setBook(dialogue.pages[index] === 'ask' ? 'builds' : dialogue.pages[index]);
+      setBook('kits');
       return;
     }
     if (dialogue.offer && index === 0) accept(dialogue);
-    const next = dialogue.offer ? null : dialogue.choose(index - (dialogue.pages?.length ?? 0));
+    const next = action === 'ask' ? request(dialogue.person)
+      : dialogue.offer ? null : dialogue.choose(index - (dialogue.pages?.length ?? 0));
     if (!next) {
       p.tour?.endTalk();
       if (resumeLook.current && !document.pointerLockElement) p.toggleLock();
@@ -1086,6 +1086,10 @@ export default function Workshop({ item, game, commit: saveCareer, initialLayout
           </div>
         </div>}
         <Stick input={input} />
+        {/* A second finger on Jump while walking doesn't produce a click. */}
+        {touch && !standingPose && <button type="button" className="jump hud-text"
+          onPointerDown={e => { if (e.button === 0) p.requestJump?.(); }}
+          onClick={e => { if (!e.detail) p.requestJump?.(); }}>Jump</button>}
       </>}
     </main>}
     {intro && !loading && <Intro input={input} failed={failed} waking={intro === 'waking'}
