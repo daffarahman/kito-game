@@ -22,6 +22,11 @@ export function slideStreetDoor(opening, customers, dt) {
 // through the threshold are the only paths outside the player boundary.
 export function shopTrip(p, room, blocks, physics, random, time, walls) {
   const arrived = p.stop?.arrived;
+  if (arrived && p.customer === 'enter' && p.returning) {
+    p.returning = p.customer = p.stop = null;
+    p.nextTrip = time + 5;
+    return;
+  }
   if (arrived && p.stop.fetch) {
     const box = room.forSale.find(o => o.key === p.stop.fetch);
     if (box && onShelf(box) && physics.lift(box, true)) {
@@ -34,9 +39,13 @@ export function shopTrip(p, room, blocks, physics, random, time, walls) {
   } else if (arrived && p.customer === 'exit') {
     if (p.parcel && !physics.checkout(p.parcel.object)) physics.returnStock(p.parcel.object);
     p.parcel = null;
+    if (p.build) {
+      p.build = null;
+      p.returning = true;
+    }
     p.outside = true;
     p.customer = 'enter';
-    p.wait = 48 + random() * 12;
+    p.wait = p.returning ? 8 : 48 + random() * 12;
     p.stop = null;
     return;
   } else if (arrived) {

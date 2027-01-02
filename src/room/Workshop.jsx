@@ -540,7 +540,7 @@ export default function Workshop({ item, game, commit: saveCareer, initialLayout
     } else {
       if (action === 'coffee') {
         const person = hit.person;
-        if (!person.snack && !person.parcel && !person.camping && !person.sit && !person.handleAt) {
+        if (!person.build && !person.snack && !person.parcel && !person.camping && !person.sit && !person.handleAt) {
           person.snack = { product: 1, lift: 0, toss: 0 };
           person.nextBreak = 0;
           person.wait = 0;

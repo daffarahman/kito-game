@@ -3,7 +3,7 @@ import { books, featureRack, gallery, miniRack, paintBoxPosition, paintBoxSize, 
   rack, specialtyRacks } from './layout.js';
 
 // One plan for the physical displays, shopper routes, saved gaps and restock destinations.
-// Keep the exchange table's six cartons and the freight job's box in circulation.
+// Keep the build table's six cartons and the freight job's box in circulation.
 export const stockKey = 'shop:picks:-1:1:1';
 export const displays = new Map();
 const sections = new Map();

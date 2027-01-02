@@ -99,7 +99,7 @@ export function createCat(random = Math.random, perches = seats, walls) {
     if (speaker || time < nextPet || cat.jump || cat.y || cat.sit || (cat.stop?.chair && !cat.path.length)) return;
     for (const p of people) {
       const d = distance(cat, p);
-      if (d < 0.58 || d > 0.86 || met.has(p) || p.customer || p.clerk || p.calling || p.parcel || p.snack || p.rest || p.sit ||
+      if (d < 0.58 || d > 0.86 || met.has(p) || p.customer || p.clerk || p.calling || p.build || p.parcel || p.snack || p.rest || p.sit ||
           p.stop?.chair || p.stop?.rest || p.handleAt || p.react > time || distance(p, player) < 0.55 ||
           !visible(cat, p, walls) || !visible(cat, p, clutter)) continue;
       met.add(p);

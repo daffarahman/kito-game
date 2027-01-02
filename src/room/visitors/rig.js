@@ -1,5 +1,6 @@
 import { Box3, Euler, MathUtils, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { buildPose } from './buildPose.js';
 import { snackPose } from './snacks.js';
 
 // The four GLBs have different bone axes and numeric suffixes. Record each
@@ -42,9 +43,11 @@ function reachFor(bones, side, height, person, scene) {
     knuckle.quaternion.copy(rest[2]);
     if (!pose) return;
     const { x, y, z, noodles, lift, pet } = pose;
-    if (left && !noodles) return;
-    if (noodles && !left && person.snack.finished) return;
-    if (pet) target.set(-0.032, 0.448 - 0.012 * pet.stroke, pet.distance - 0.242 + 0.047 * pet.stroke);
+    if (pose.left) {
+      target.fromArray(left ? pose.left : pose.right);
+    } else if (left && !noodles) return;
+    else if (noodles && !left && person.snack.finished) return;
+    else if (pet) target.set(-0.032, 0.448 - 0.012 * pet.stroke, pet.distance - 0.242 + 0.047 * pet.stroke);
     else if (noodles && !left) target.set(-0.182, y + 0.084 + lift * 0.11, z - 0.047);
     else target.set(x + (left ? 0.105 : -0.078), y - 0.043 - (noodles ? 0 : 0.052 * lift), z - 0.045 + 0.047 * lift);
     scene.parent.worldToLocal(arm.getWorldPosition(origin));
@@ -58,6 +61,10 @@ function reachFor(bones, side, height, person, scene) {
     const blend = pet ? MathUtils.smoothstep(pet.bend, 0.12, 0.95) : 1;
     aim(arm, elbow, pole, blend);
     aim(elbow, hand, target, blend);
+    if (pose.left) {
+      aim(hand, palm, target.add(to.set(0, -0.035, 0.09)));
+      return;
+    }
     if (pet) {
       aim(hand, palm, target.add(to.set(0.032, -0.015, 0.095)), blend);
       hand.rotateOnAxis(axis.copy(palm.position).normalize(), -1.34 * blend);
@@ -184,7 +191,7 @@ export function createRig(source, person) {
     const drop = (0.008 + 0.031 * bounce) * walk + 0.047 * flinch + 0.003 * lean
       + (person.lowered || 0) / person.height;
     const { rest = 0, sleep = 0 } = person;
-    const bend = person.pet?.bend ?? person.duck ?? 0;
+    const bend = person.build?.stage === 'work' ? 0.34 : person.pet?.bend ?? person.duck ?? 0;
     pelvis(-Math.PI * 0.5 * sleep);
     bones.Hips.position.copy(origin).addScaledVector(up, -drop - seatDrop * rest - 0.018 * sleep).addScaledVector(back, 0.09 * bend);
     const t = person.waveAt == null ? 0 : time - person.waveAt;
@@ -196,7 +203,7 @@ export function createRig(source, person) {
     torso(0.016 * breath, twist * 0.06 + glance * 0.24, -flinch * 0.19);
     head(tilt * 0.68 * (1 - sleep) + (talking ? 0.064 * Math.sin(time * 9) : 0.022 * breath) + 0.36 * flinch,
       glance * 0.76 - twist * 0.12 + lean * breath * 0.08 + 0.42 * sleep, 0.084 * lean * breath);
-    const pose = person.pet ? { pet: person.pet } : person.snack && snackPose(person);
+    const pose = person.build ? buildPose(person) : person.pet ? { pet: person.pet } : person.snack && snackPose(person);
     holdLeft(pose);
     holdRight(pose);
   }

@@ -94,7 +94,7 @@ function SprueRails({ tray, parts, active }) {
   </>;
 }
 
-function Sprue({ item, tray, parts, hot }) {
+export function Sprue({ item, tray, parts, hot }) {
   const { kit } = item;
   const active = useMemo(() => tray.slots.filter(({ id }) => !kit.cut?.includes(id) && !kit.fitted.includes(id)),
     [tray, kit.cut, kit.fitted]);

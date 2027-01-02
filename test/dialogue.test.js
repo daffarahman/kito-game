@@ -138,3 +138,17 @@ test('recent reactions take priority, then the current exhibit and a fresh topic
   tour.react('display', { item: { id: 'test', model: { name: 'Sopwith Camel', category: 'aircraft' } } }, spawn, p);
   assert.match(tour.talk(p).line, /finished|last piece/);
 });
+
+test('builders can explain the current part, discuss their kit and talk about taking it home', () => {
+  const tour = createTour(() => 0, { lift: () => false });
+  const p = tour.people[4];
+  const kit = { category: 'car', partIds: ['body', 'wheel'], parts: { wheel: { name: 'Front wheel' } } };
+  p.build = { object: { kit, name: 'Test car' }, stage: 'work', elapsed: 3, count: 2, interval: 1 };
+  const chat = tour.talk(p);
+  assert.match(chat.choose(0).line, /1 of 2 pieces fitted.*Front wheel/);
+  tour.endTalk();
+  p.build.stage = 'leave';
+  const done = tour.talk(p);
+  assert.match(done.line, /Test car.*home/);
+  assert.match(done.choose(0).line, /shelf/);
+});

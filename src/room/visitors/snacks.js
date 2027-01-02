@@ -8,6 +8,16 @@ import { findSeat } from './seating.js';
 const smooth = MathUtils.smoothstep;
 const mix = MathUtils.lerp;
 
+export function binStops(p, bins, fullBins) {
+  const distance = b => Math.hypot(b.x - p.x, b.z - p.z);
+  return bins.filter(b => !fullBins.has(b)).sort((a, b) => distance(a) - distance(b)).flatMap(b => {
+    const look = { ...b, y: b.height };
+    if (b !== storeBin) return [[-1, 0], [0, 1], [1, 0], [0, -1]].map(([dx, dz]) =>
+      ({ x: b.x + 1.3 * dx, z: b.z + 1.3 * dz, look, discard: true }));
+    return [0.16, 0.92].map(dx => ({ x: b.x + dx, z: b.z - 1.4, look, discard: true }));
+  });
+}
+
 // Three mouthfuls with a pause between them. Stand up before going to the bin.
 const interval = 4;
 export const mealDuration = interval * 3;
@@ -16,13 +26,7 @@ export function planBreak(p, time, blocks, people, fullBins = new Set(), availab
   if (!meal && (!(p.nextBreak <= time) || fullBins.size === bins.length)) return false;
   let stops;
   if (meal?.finished) {
-    const distance = b => Math.hypot(b.x - p.x, b.z - p.z);
-    stops = bins.filter(b => !fullBins.has(b)).sort((a, b) => distance(a) - distance(b)).flatMap(b => {
-      const look = { ...b, y: b.height };
-      if (b !== storeBin) return [[-1, 0], [0, 1], [1, 0], [0, -1]].map(([dx, dz]) =>
-        ({ x: b.x + 1.3 * dx, z: b.z + 1.3 * dz, look, discard: true }));
-      return [0.16, 0.92].map(dx => ({ x: b.x + dx, z: b.z - 1.4, look, discard: true }));
-    });
+    stops = binStops(p, bins, fullBins);
   } else if (meal) {
     // Spread the first orders across both walls. If every chair is taken or
     // unreachable, carry the order to a clear spot and finish it standing.

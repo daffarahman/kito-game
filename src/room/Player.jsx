@@ -144,7 +144,12 @@ export default function Player({ input, preview, holder, zones, objects, placed,
     function pick() {
       const state = current.current;
       ray.setFromCamera(p.mouse, camera);
-      if (state.placement) return furnitureAim(ray.ray, placed, state.placement);
+      if (state.placement) {
+        const hit = furnitureAim(ray.ray, placed, state.placement);
+        p.buildPreview = p.tour?.previewBuilders(state.placement.slot, hit, p.pose);
+        return hit;
+      }
+      p.buildPreview = null;
       if (!state.carried && !state.selecting && hovered?.isConnected && !hovered.disabled && !screen?.hidden)
         return { kind: 'laptop', furniture: 'laptop', control: hovered };
       const hit = physics.cast(ray.ray, 24, state.selecting);

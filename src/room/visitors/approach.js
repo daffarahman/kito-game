@@ -49,7 +49,7 @@ export function createApproach(people, attendant, placed, walls, detours, random
     if (!ready && low && clerkDelay <= 0 &&
         (low.missing.length >= 2 || career.vacancies.length >= 3)) return attendant;
     if (delay > 0 && !ready) return;
-    const free = people.filter(p => !p.clerk && !p.customer && !p.camping && !p.parcel && !p.snack &&
+    const free = people.filter(p => !p.clerk && !p.customer && !p.camping && !p.build && !p.parcel && !p.snack &&
       !p.pet && !p.sit && !p.handleAt && p.react <= time && !p.stop?.fetch && p.stop?.order == null);
     if (ready) return free.find(p => p.name === career.contract.name);
     const nearby = free.filter(p => p !== last && distance(p, player) < 11);

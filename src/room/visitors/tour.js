@@ -4,7 +4,7 @@ import { itemSlots, tableSlots, installed, origins, pieceBoxes, positionAt, clea
 import { clerk, counter, gear, kitchen, mats, miniRack, returns, shop, shopName, specialtyRacks, storeBin } from '../shop/layout.js';
 import { around, clear, distance, route, visible, visitorWalls } from './routes.js';
 import { cashierSeat, findSeat, seatsFor, seatInRoom, sit, sitInTent, tentSeats, visitorHeight } from './seating.js';
-import { handleBreak, mealDuration, planBreak, updateBreak } from './snacks.js';
+import { binStops, handleBreak, mealDuration, planBreak, updateBreak } from './snacks.js';
 import { chatWithCat } from './cat.js';
 import { onShelf, outside, shopTrip, slideStreetDoor } from './shopping.js';
 import { startDialogue } from './dialogue.js';
@@ -267,14 +267,14 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
     if (!thrown && speech && (speech.priority > priority || (speech.priority === priority && speech.until > time + 2.35))) return;
     if (!person) {
       const score = p => distance(p, point) + (p.visible ? 0 : 4);
-      person = people.filter(p => !p.customer && !p.clerk && !p.rest && !p.sit && !p.parcel && !p.snack && !p.pet && distance(p, point) < 6.5).sort((a, b) => score(a) - score(b))[0];
+      person = people.filter(p => !p.customer && !p.clerk && !p.rest && !p.sit && !p.build && !p.parcel && !p.snack && !p.pet && distance(p, point) < 6.5).sort((a, b) => score(a) - score(b))[0];
       if (!person) return;
     }
     person.reaction = kind;
     person.react = time + 3.6;
     person.focus = point;
     person.flinch = thrown ? 1 : 0;
-    person.inspect = !person.camping && ['fit', 'complete', 'painted', 'display'].includes(kind) && distance(person, point) > 2.3
+    person.inspect = !person.build && !person.camping && ['fit', 'complete', 'painted', 'display'].includes(kind) && distance(person, point) > 2.3
       ? object.item.id : null;
     speak(person, kind, object, priority);
   }
@@ -298,8 +298,50 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
     }
     return [];
   }
-  // A visitor can borrow one of the front-row boxes, then bring it back
-  // from the workshop later. Only touch stock still on those two surfaces.
+  function deskFor(key, side, face = 1, entry = placed[key]) {
+    const x = returns.x + side * 0.82;
+    const at = point => positionAt(key, entry, point);
+    return { ...at({ x, z: returns.z - face * 0.91, yaw: face === 1 ? 0 : Math.PI }),
+      key, side, face, look: at({ x, z: returns.z - face * 0.22, y: returns.top }) };
+  }
+  // Preview against the proposed layout so a wall can move the builder
+  // to the opposite edge before the player confirms the placement.
+  function previewBuilders(slot, hit, player) {
+    if (!hit.position) return;
+    const poses = new Map();
+    let obstacles;
+    for (const p of people) {
+      const job = p.build;
+      if (job?.stage !== 'work' || job.key !== slot) continue;
+      obstacles ??= visitorWalls({ ...placed, [slot]: hit.position });
+      const options = [job.face, -job.face].map(face => deskFor(slot, job.side, face, hit.position));
+      const pose = options.find(d => clear(d, obstacles));
+      if (!pose) hit.issue ??= 'Leave space for the builder';
+      else if (distance(pose, player) < 0.62) hit.issue ??= 'Step back from the builder';
+      poses.set(p, pose ?? options[0]);
+    }
+    return poses;
+  }
+  function seatBuilder(p, build) {
+    const desk = deskFor(build.key, build.side, build.face);
+    Object.assign(p, { x: desk.x, z: desk.z, yaw: desk.yaw, stop: desk, build, path: [], wait: 0, speed: 0 });
+  }
+  function resumeBuilds(saved) {
+    for (const [index, build] of saved ?? []) {
+      const p = people[index];
+      if (build.stage === 'work' && placed[build.key]) {
+        if (!clear(deskFor(build.key, build.side, build.face), walls)) build.face *= -1;
+        seatBuilder(p, build);
+      } else if (build.stage !== 'work') {
+        if (build.stage === 'toss') build.stage = 'bin';
+        Object.assign(p, clearPose(build.pose, walls), { build });
+        if (build.stage === 'leave') p.customer = 'leave';
+      }
+    }
+  }
+  function saveBuilds() {
+    return people.flatMap((p, i) => p.build ? [[i, { ...p.build, pose: { x: p.x, z: p.z, yaw: p.yaw } }]] : []);
+  }
   function errand(p, room, blocks) {
     if (p.parcel) {
       p.stop = p.parcel.destination;
@@ -307,60 +349,86 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
       p.wait = 0.65;
       return true;
     }
-    if (p.nextTrip == null || p.nextTrip > time) return false;
+    if (!(p.nextTrip <= time)) return false;
     p.nextTrip = time + 10;
-    const choices = [];
-    for (const key of itemSlots.table.filter(key => placed[key])) for (const object of room.goods) {
-      const { home, pos, carry } = object;
-      const homeSlot = { x: returns.x + (home.x < 13 ? -1 : 1) * 0.8, y: returns.top, z: returns.z - 0.13, yaw: Math.PI };
-      const slot = positionAt(key, placed[key], homeSlot);
-      const outgoing = distance(home, pos) < 0.08 && Math.abs(pos.y - home.y) < 0.05;
-      if (!outgoing && (distance(pos, slot) > 0.22 || Math.abs(pos.y - slot.y) > 0.06)) continue;
-      const desk = positionAt(key, placed[key], { x: homeSlot.x, z: homeSlot.z - 0.91, look: slot });
-      const shelf = { ...carry, look: home };
-      const start = outgoing ? shelf : desk;
-      const destination = outgoing ? desk : shelf;
-      if (outgoing && room.goods.some(o => distance(o.pos, slot) < 0.65)) continue;
-      if (people.some(q => q !== p && (
-        q.parcel?.object.key === object.key || q.stop?.fetch === object.key ||
-        (q.stop && distance(q.stop, start) < 0.92) ||
-        (q.parcel?.destination && distance(q.parcel.destination, destination) < 0.7)
-      ))) continue;
-      choices.push({ ...start, fetch: object.key, destination, outgoing });
-    }
-    choices.sort((a, b) => distance(p, a) - distance(p, b));
-    for (const stop of choices) {
-      const path = route(p, stop, blocks, walls);
-      if (!path) continue;
-      p.stop = stop;
-      p.path = path;
-      return true;
+    const choices = room.goods.filter(o => onShelf(o) &&
+      !people.some(q => q.build?.object.key === o.key || q.parcel?.object.key === o.key || q.stop?.fetch === o.key))
+      .sort((a, b) => distance(p, a.carry) - distance(p, b.carry));
+    for (const key of itemSlots.table.filter(key => placed[key])) for (const side of [-1, 1]) {
+      if (people.some(q => {
+        const d = q.build?.stage === 'work' ? q.build : q.parcel?.destination ?? q.stop?.destination;
+        return d?.key === key && d.side === side;
+      })) continue;
+      const destination = [1, -1].map(face => deskFor(key, side, face)).find(d => clear(d, walls) && clear(d, blocks));
+      if (!destination) continue;
+      for (const object of choices) {
+        const stop = { ...object.carry, look: object.home, fetch: object.key, destination };
+        const path = route(p, stop, blocks, walls);
+        if (!path) continue;
+        p.stop = stop;
+        p.path = path;
+        return true;
+      }
     }
     return false;
+  }
+  function restock(object) {
+    physics.release(object.key);
+    physics.reset?.(object.key, object.home);
   }
   function handleStock(p, room) {
     if (p.stop.fetch) {
       const object = room.goods.find(o => o.key === p.stop.fetch);
-      const { destination, outgoing } = p.stop;
+      const { destination } = p.stop;
       p.stop = null;
       p.wait = 0.8;
-      if (!object || distance(object.pos, p) > 1.05 || !physics.lift(object)) return;
-      // Occasionally toss a returning carton into the shop's open floor.
-      const toss = !outgoing && p === people[5] && random() < 0.45;
-      p.parcel = { object, since: time, raise: 0, destination: toss ?
-        { x: 10.14, z: 3.24, look: { x: 15, z: 4.86, y: 1.2 }, toss } : destination };
+      if (!object || !onShelf(object) || distance(object.pos, p) > 1.05 || !physics.lift(object)) return;
+      p.parcel = { object, since: time, raise: 0, destination };
     } else if (p.parcel) {
-      const { look, toss } = p.parcel.destination;
-      const a = angle(p, look);
-      physics.release(p.parcel.object.key, look, toss ? { x: Math.sin(a) * 0.56, y: 0.04, z: Math.cos(a) * 0.56 } : null, p);
+      const { object, destination: { key, side, face } } = p.parcel;
+      restock(object);
       p.parcel = null;
-      p.nextTrip = time + 18 + 12 * random();
+      const count = object.kit.partIds?.length ?? 24;
+      seatBuilder(p, { object, key, side, face, stage: 'work', elapsed: 0, count,
+        interval: clamp(32 / count, 0.48, 1.45) });
+    }
+  }
+  function advanceBuild(p, dt, room, player) {
+    const job = p.build;
+    job.elapsed += dt;
+    if (job.stage === 'work') {
+      if (job.elapsed < 4 + job.count * job.interval) return;
+      job.stage = 'bin';
+      p.stop = null;
+    }
+    if (job.stage === 'bin') {
+      p.wait -= dt;
+      if (p.path.length || p.wait > 0) return;
+      if (p.stop && distance(p, p.stop) < 0.05) {
+        job.stage = 'toss';
+        job.elapsed = 0;
+        return;
+      }
+      const blocks = detours(p, player, room.clutter);
+      for (const stop of binStops(p, room.bins, room.fullBins)) {
+        const path = route(p, stop, blocks, walls);
+        if (!path) continue;
+        p.stop = stop;
+        p.path = path;
+        return;
+      }
+      p.wait = 1;
+    } else if (job.elapsed >= 1.1) {
+      job.stage = 'leave';
+      p.customer = 'leave';
+      p.stop = null;
+      p.wait = 0;
     }
   }
   function carry(targets) {
     for (const p of people) if (p.parcel) {
       const reach = p.parcel.object.type === 'sample' ? 0.54 : 0.43;
-      const lifting = !p.customer && p.handleAt && !p.parcel.destination.toss ? clamp((time - p.handleAt + 0.62) * 2, 0, 1) : 0;
+      const lifting = !p.customer && p.handleAt && p.parcel.destination ? clamp((time - p.handleAt + 0.62) * 2, 0, 1) : 0;
       const height = p.customer ? p.height * 0.54 :
         MathUtils.lerp(p.height * 0.54, p.parcel.destination.look.y + 0.035, lifting);
       p.parcel.raise = Math.max(0, height - p.height * 0.54);
@@ -373,7 +441,7 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
   function dropParcels() {
     for (const p of people) if (p.parcel) {
       if (p.customer) physics.returnStock(p.parcel.object);
-      else physics.release(p.parcel.object.key);
+      else restock(p.parcel.object);
     }
   }
   function plan(p, player, room) {
@@ -530,9 +598,13 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
         else if (tired || p.rest > 0.1) p.stop = { look: { x: p.x, y: 0.4, z: p.z + 1 } };
         else p.stop = { look: distance(player, p) < 4.5 ? player :
           { x: counter.x, y: 1.18, z: Math.sin(time * 0.46) > 0 ? 2.18 : 4.5 } };
+      } else if (p.build && !p.customer) {
+        if (!talking && !reacting) advanceBuild(p, dt, room, player);
       } else if (!p.clerk && !p.calling && !reacting && !talking) {
         if (!p.customer && p.parcel && time - p.parcel.since > 35) {
-          physics.release(p.parcel.object.key);
+          restock(p.parcel.object);
+          p.handleAt = 0;
+          p.stop = null;
           p.parcel = null;
           p.nextTrip = time + 15;
           p.path = [];
@@ -549,7 +621,7 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
           else p.stop = current;
         }
         const inWay = !p.customer && !p.snack && !p.camping && !p.stop?.chair && distance(player, p) < 0.85;
-        if (!p.sit && !p.tentProgress && !p.handleAt && (p.inspect || (!p.path.length && (p.wait <= 0 || inWay)))) {
+        if ((!p.build || p.customer) && !p.sit && !p.tentProgress && !p.handleAt && (p.inspect || (!p.path.length && (p.wait <= 0 || inWay)))) {
           p.comment = null;
           plan(p, player, room);
         }
@@ -562,7 +634,7 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
       const look = talking && (!p.clerk || approach.away) ? player : p.pet ? cat : reacting && !(p.clerk && p.rest > 0.1) ? p.focus : next ?? p.stop?.look;
       const turn = look ? wrap(angle(p, look) - p.yaw) : 0;
       // Stay on the mat, or keep a parcel clear of the player and shelves.
-      if (!p.sit && !p.tentProgress && !(talking && !p.clerk && (p.rest || p.parcel))) p.yaw += clamp(turn, -dt * 3.6, dt * 3.6);
+      if (p.build?.stage !== 'work' && !p.sit && !p.tentProgress && !(talking && !p.clerk && (p.rest || p.parcel))) p.yaw += clamp(turn, -dt * 3.6, dt * 3.6);
       const range = next ? distance(p, next) : 0;
       const speed = next ? Math.min(p.pace, p.path.length > 1 ? Infinity : range * 4) * Math.max(0, Math.cos(turn)) : 0;
       p.speed += clamp(speed - p.speed, -dt * 5, dt * 3.1);
@@ -591,7 +663,8 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
             p.path.shift();
             if (!p.path.length) {
               p.wait = p.stop.look ? 4.6 + 3 * random() : 0.65 + random();
-              if (p.customer) {
+              if (p.build?.stage === 'bin') p.wait = 0.85;
+              else if (p.customer) {
                 p.stop.arrived = true;
                 p.wait = p.customer === 'pay' ? 1.8 : p.customer === 'browse' ? 1.2 : 0;
                 if (p.customer === 'pay') wakeClerk();
@@ -652,7 +725,7 @@ export function createTour(random = Math.random, physics, cat = null, placed = f
     return nearest;
   }
   return {
-    people, residents, cat, react, greet, wakeClerk, carry, dropParcels, step, talk, endTalk,
+    previewBuilders, people, residents, cat, react, greet, wakeClerk, carry, dropParcels, saveBuilds, resumeBuilds, step, talk, endTalk,
     target: (ray, distance = Infinity) => visitorAt(ray, Math.min(distance, 4.5)),
     obscures: (ray, distance) => !!visitorAt(ray, distance),
     get streetOpening() { return streetOpening; },

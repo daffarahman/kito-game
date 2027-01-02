@@ -1,14 +1,22 @@
+import { progress } from './buildPose.js';
 import { food, shop } from '../shop/layout.js';
 
 // The first question is about what the visitor is doing. The second varies
 // with the room, so even two people at the same stop have different stories.
 const workshop = [
+  ['Why build here?', 'At home the cat sits right on my instructions.', 'Somebody here always knows which way a part goes.'],
+  ['Do you keep the boxes?', 'I cut out the cover and put it behind the model.', 'Just the lids. I use them to sort parts.'],
+  ['What’s in your tool bag?', 'Cutters, a file, and about six caps with no pens.', 'Tweezers. I got tired of chasing headlights across the floor.'],
+  ['What takes the longest?', 'Picking a color. I can lose a whole afternoon to that.', 'Getting both sides to match. I keep checking from the front.'],
   ['What was your first kit?', 'A biplane. One wing still points up a little.', 'A car. I painted the windows solid black to hide the seats.'],
   ['Lost any parts lately?', 'One tiny wheel. I found it inside my shoe.', 'A whole propeller. It was stuck to my sleeve.'],
   ['Any painting tips?', 'Try the color on a spare bit of sprue first.', 'I paint the little bits before I put them together.'],
   ['What are you building next?', 'Something small. I’ve got about this much shelf left.', 'A racing car for my little sister. She’s picked out the stripes.'],
 ];
 const store = [
+  ['Do you come here often?', 'Every Friday. I check the magazines first.', 'Just when I need paint. Somehow I always leave with a kit.'],
+  ['Buying a gift?', 'My friend loves old planes. I’m looking for one we can build together.', 'It was going to be a gift. Then I saw the box art.'],
+  ['Ever tried the workshop?', 'I built my last kit over there. Nice big tables.', 'I like to stop by and see what people are making.'],
   ['Found anything good?', 'There’s a whole rack of pocket-sized cars behind the kits.', 'The old planes by the back wall. I love the box art.'],
   ['Any local gossip?', 'Someone’s been camping in the workshop. They even brought a lantern.', 'The cashier built that gold Z. Ask him about it.'],
   ['What do you collect?', 'Old issues of Scale Monthly. I’m missing just two.', 'Anything with a propeller. My shelves look like an airfield.'],
@@ -16,6 +24,8 @@ const store = [
   ['What’s in the tall glasses?', 'Hazelnut shakes from Nice Milk. The foam sticks to your nose.', 'Nice Milk. Look for the orange circle beside the coffee machine.'],
 ];
 const counter = [
+  ['Can I watch someone build?', 'Sure. Look for a green mat on a customer build table.', 'When someone brings a box to a build table, go say hi.'],
+  ['What’s the strangest thing you’ve found?', 'A tiny steering wheel in the till. I kept it for a month.', 'A whole wing tucked inside a magazine. Really good bookmark.'],
   ['Where are the paints?', 'Just inside the glass doors, along the wall. Look for the colored lids.', 'By the entrance. Turn left as you come in from the workshop.'],
   ['You built the gold Z?', 'Sure did. Took me three tries to get the shine right.', 'Yep. My first car kit. I nearly put the steering wheel on backwards.'],
   ['What do you recommend?', 'The little cars on the peg rack. Easy to sneak one more onto a full shelf.', 'Try the classic planes along the back wall. I like the biplane.'],
@@ -45,7 +55,7 @@ const stops = {
   mat: ['I like watching people build.', 'Want to help?', 'I’ll keep an eye out for any pieces that go flying.', 'I’m better at cheering from this side of the table.'],
   shelf: ['Quite a stack of kits here.', 'How do you pick the next kit?', 'I close my eyes and point.', 'I pick the one I’ve had the longest. It’s only fair.'],
   display: ['Some day I’ll fill a whole cabinet.', 'How do you arrange your models?', 'Oldest to newest. You can see where I learned to paint.', 'By color. The red ones get a whole shelf.'],
-  returns: ['Boxes come and go all day here.', 'Where do the boxes go?', 'Back through the glass doors to the shop.', 'Somebody carries them back to the shelves. Eventually.'],
+  returns: ['I can build my kit here!', 'Do you bring your own tools?', 'Yep, I bring my mat and cutters.', 'Everything fits in my bag.'],
   checkout: ['Just waiting my turn.', 'What are you here for?', 'I want to ask about the gold car.', 'I’m checking if the next issue of Scale Monthly is in.'],
   snack: ['I can smell the hazelnuts from here.', 'What’s good here?', 'The Nice Milk shake. I always save the foam for last.', 'Try the noodles if you want something hot.'],
 };
@@ -56,6 +66,7 @@ function scene(p, time) {
   if (p.clerk) return 'clerk';
   if (p.stop?.shelter) return p.tentProgress > 0.8 ? 'tent' : 'flap';
   if (p.rest > 0.45) return 'sit';
+  if (p.build) return 'building';
   if (p.parcel) return 'carry';
   if (p.snack) return p.snack.finished ? 'discard' : 'break';
   if (p.sit > 0.45) return 'seat';
@@ -81,9 +92,9 @@ function exchange(p, kind, inStore) {
       p.parcel.paid ? 'All paid up. Time to head home.' : 'Just off to pay for this one.',
       'Which kit did you pick?', 'The ' + p.parcel.object.name + '. I’ve got a spot for it on my shelf.',
     ] : ['Careful, I’ve got my hands full.', 'What’s in the box?',
-      'It’s the ' + p.parcel.object.name + '. I’m taking it ' + (p.parcel.destination.x < shop.left ? 'over to the workshop.' : 'back to the store.'),
+      'It’s the ' + p.parcel.object.name + '. I’ve got a spot at the build table.',
       'The ' + p.parcel.object.name + '. Lighter than it looks!'];
-    case 'fetch': return ['I’m on box duty today.', 'Need a hand?', 'Thanks, I’ve got this one. Just leave me a little room.', 'Could you keep the doorway clear for me?'];
+    case 'fetch': return ['I’m picking out a kit.', 'Need a hand?', 'Thanks, I’ve got this one. Just leave me a little room.', 'Could you keep the doorway clear for me?'];
     case 'order': return ['Time for a break.', 'What are you getting?', food[p.stop.order] + '. My usual.', 'I’ve been craving ' + food[p.stop.order] + ' all day.'];
     case 'break': return [p.snack.product ? 'Just taking a sip.' : 'Hang on, these are hot!',
       p.snack.product ? 'How’s the ' + food[p.snack.product] + '?' : 'How are the noodles?', ...[
@@ -141,6 +152,48 @@ export function startDialogue(person, time, random, wake, wakeNow) {
     ? ['Huh? Oh! Welcome in. How can I help?', 'I’m up! Sorry, it’s been a quiet shift.']
     : ['Mm? Oh, hey. Must’ve drifted off.', 'I’m awake. What did I miss?'])];
   const hello = lines => (person.lastHello = pick(lines, person.lastHello));
+  if (kind === 'building') {
+    const job = person.build;
+    const { name, kit } = job.object;
+    const done = Math.floor(progress(job));
+    const finished = job.stage !== 'work' || done === job.count;
+    const part = kit.parts?.[kit.partIds?.[done]]?.name;
+    const lines = finished ? [
+      'There! The ' + name + ' is ready to go home.',
+      'All ' + job.count + ' pieces accounted for!',
+      'I’m going to carry this one home very slowly.',
+    ] : !done ? [
+      'Just getting my ' + name + ' laid out.',
+      'Fresh sprues! This is my favorite bit.',
+      'Got my cutters, got my mat… ready.',
+    ] : done < job.count / 2 ? [
+      'Careful… this one’s tiny.',
+      'Come have a look at the ' + name + '.',
+      'I’ve fitted ' + done + ' pieces so far.',
+    ] : [
+      'Starting to look like the picture, huh?',
+      'I can finally see the shape of it.',
+      'Nearly there. I’m saving the fiddly bits for last.',
+    ];
+    const topics = finished ? [
+      ['Where will you put it?', 'On the shelf by my window. I cleared a spot this morning.', 'Right beside my first kit. You should see the difference.'],
+      ['Can I have a closer look?', 'Sure! Look at the little seams along the sides.', 'Here, take a look. I’m keeping both hands on it, though.'],
+      ['Another one tomorrow?', 'Maybe. I promised myself I’d finish this one first.', 'I’ve already picked out the next box.'],
+      ['Happy with it?', 'Very. I only dropped one part this time!', 'Ask me again after I get it home in one piece.'],
+    ] : [
+      ['How far along are you?', done + ' of ' + job.count + ' pieces fitted.' + (part ? ' Next up, ' + part + '.' : '')],
+      ['Can I watch?', 'Of course. If anything flies off, keep an eye on where it lands.', 'Sure, come round this side. You can see the cuts better.'],
+      ['Did you bring all this?', 'Yep. The mat rolls up and the cutters fit in my pocket.', 'I bring my own tools. All I need here is a clear table.'],
+      ['Why this kit?', 'The ' + name + ' has been on my wish list for ages.', 'I saw a finished ' + name + ' and wanted one of my own.'],
+      ['Any tricks for cutting?', 'I leave a little nub, then trim it flush.', 'I hold the part with one hand so it doesn’t ping away.'],
+      kit.category === 'car'
+        ? ['What’s tricky on a car?', 'Getting all four wheels to touch the table.', 'The windows. One fingerprint and it looks like fog.']
+        : ['What’s tricky on a plane?', 'Keeping the wings level. I check from the nose.', 'The landing gear. Those little legs love to wander.'],
+    ];
+    const first = pick(topics.filter(([label]) => label !== person.lastBuildTopic));
+    person.lastBuildTopic = first[0];
+    return page(hello(lines), [first, pick(topics, first)], finished ? 'Safe trip home!' : 'I’ll let you get back to it.');
+  }
   if (kind === 'sleep') {
     const asleep = page(hello(['Zzz… five more minutes…', 'Mmm… where’s the other wing…', 'Zzz…']),
       [wakeUp, ['(Whisper) Sweet dreams.', 'Mmm… thanks… zzz…', '…just one more piece…']], 'Let them sleep.');

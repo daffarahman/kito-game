@@ -17,6 +17,7 @@ import { visitorWalls } from './routes.js';
 import { createCat } from './cat.js';
 import { createCatRig } from './catRig.js';
 import { createRig } from './rig.js';
+import CustomerKit from './CustomerKit.jsx';
 import { createTour, interests } from './tour.js';
 import { Product } from '../shop/Merchandise.jsx';
 import { snackSize } from '../shop/stock.js';
@@ -118,6 +119,7 @@ export default function Visitors({ input, item, objects, carried, other, paused,
   const catSource = useLoader(modelLoader, catFile);
   const tour = useMemo(() => createTour(Math.random, {
     lift: (object, purchase) => player.physics.lift(object, purchase),
+    reset: (...args) => player.physics?.reset(...args),
     borrowed: key => player.physics.borrowed(key),
     checkout: object => player.checkout(object),
     returnStock: object => {
@@ -146,10 +148,13 @@ export default function Visitors({ input, item, objects, carried, other, paused,
     }
   }, [tour, player, item]);
   useLayoutEffect(() => {
+    tour.resumeBuilds(player.customerBuilds);
     player.tour = tour;
     player.physics.visitors(tour.people, (person, kind, object, thrower) =>
       tour.react(kind, object, thrower ?? player.pose, person));
     return () => {
+      player.buildPreview = null;
+      player.customerBuilds = tour.saveBuilds();
       tour.dropParcels();
       player.physics?.visitors([]);
       player.tour = null;
@@ -172,15 +177,17 @@ export default function Visitors({ input, item, objects, carried, other, paused,
     tour.people.forEach((p, i) => {
       const node = nodes.current[i];
       // Keep navigation and collisions active, but skip offscreen bone work.
-      bounds.center.set(p.x, p.height / 2, p.z);
-      bounds.radius = p.height / 2 + 0.35;
+      const job = p.build;
+      const pose = job?.stage === 'work' ? player.buildPreview?.get(p) ?? p : p;
+      bounds.center.set(pose.x, p.height / 2, pose.z);
+      bounds.radius = job ? 2 : p.height / 2 + 0.35;
       node.visible = !p.outside && view.intersectsSphere(bounds);
       if (!node.visible) { p.visible = false; return; }
-      node.position.set(p.x, 0.035 * (p.rest || 0) + tentRise(p), p.z);
-      node.rotation.y = p.yaw;
+      node.position.set(pose.x, 0.035 * (p.rest || 0) + tentRise(p), pose.z);
+      node.rotation.y = pose.yaw;
       if (p.camping || p.clerk) node.getObjectByName('contact').scale.y = 1 + 1.26 * p.sleep;
       point.set(p.x, visitorHeight(p) - 0.12, p.z);
-      node.visible = point.distanceTo(camera.position) > 0.48;
+      node.visible = !!job || point.distanceTo(camera.position) > 0.48;
       point.project(camera);
       p.visible = node.visible && Math.abs(point.x) < 0.98 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1;
       const speaking = tour.speaker === p;
@@ -211,6 +218,7 @@ export default function Visitors({ input, item, objects, carried, other, paused,
     </group>
     {rigs.map(({ scene }, i) => <group key={scene.uuid} ref={el => { nodes.current[i] = el; }}>
       <primitive object={scene} />
+      {(i === 4 || i === 5) && <CustomerKit person={tour.people[i]} />}
       {!tour.people[i].clerk && <Refreshment person={tour.people[i]} />}
       {(tour.people[i].camping || tour.people[i].clerk) && <Dozing person={tour.people[i]} tour={tour} />}
       <mesh name="contact" rotation-x={-Math.PI / 2} position-y={0.008}>

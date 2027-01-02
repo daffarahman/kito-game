@@ -220,7 +220,7 @@ test('a customer enters, carries a real box past checkout, then leaves one paid 
   assert.deepEqual(item(complete).pos, sold.home);
 });
 
-test('a shopper physically carries a carton through the door and sets it down, while the clerk greets the player', t => {
+test('a shopper builds a private kit, pauses to chat, follows the table, bins the box and leaves', t => {
   const sim = createPhysics([shelf(rack, 1.38), shelf(returns, returns.top)]);
   t.after(() => sim.dispose());
   const tour = createTour(() => 0.42, sim);
@@ -245,41 +245,54 @@ test('a shopper physically carries a carton through the door and sets it down, w
     }
   }
   assert.ok(crossed);
-  const pos = sim.pose(borrowed);
-  assert.ok(Math.abs(pos.z - returns.z) < 0.35 && Math.abs(pos.y - returns.top) < 0.02);
-  assert.ok(sim.changes()[borrowed.key]);
+  assert.equal(guest.build.stage, 'work');
+  assert.equal(guest.build.object, borrowed);
+  assert.ok(Math.abs(guest.z - returns.z) < 1);
+  assert.ok(!sim.borrowed(borrowed.key));
+  assert.ok(Math.abs(sim.pose(borrowed).x - borrowed.home.x) < 0.02);
   tour.greet({ x: 15.8, z: clerk.z });
   assert.equal(tour.speech.person.clerk, true);
   assert.match(tour.speech.text, /^(Hi|Hey)/);
   assert.equal(tour.speech.person.x, clerk.x);
-});
 
-test('the second shopper can return with a box and toss it without reacting to their own throw', t => {
-  const sim = createPhysics([shelf(returns, returns.top)]);
-  t.after(() => sim.dispose());
-  const box = stock(models, {}).find(o => o.carry);
-  box.pos = at(returns.x - 0.8, returns.top, returns.z - 0.13, Math.PI);
-  const room = interests([box]);
-  const tour = createTour(() => 0.42, sim);
-  const guest = tour.people[5];
-  guest.nextTrip = 0;
-  tour.people[4].nextTrip = Infinity;
-  sim.sync([box], [box.key]);
-  assert.equal(sim.lift(box), false);
-  sim.sync([box]);
-  const reactions = [];
-  sim.visitors(tour.people, person => reactions.push(person));
-  let tossed = false;
-  for (let frame = 0; frame < 38 / dt; frame++) {
+  const elapsed = guest.build.elapsed;
+  const chat = tour.talk(guest);
+  assert.ok(chat.choose(0).line);
+  for (let i = 0; i < 60; i++) tour.step(dt, spawn, room);
+  assert.equal(guest.build.elapsed, elapsed);
+  tour.endTalk();
+  const again = tour.talk(guest);
+  assert.notEqual(again.line, chat.line);
+  assert.notEqual(again.choices[0], chat.choices[0]);
+  tour.endTalk();
+  tour.step(dt, spawn, room);
+  assert.ok(guest.build.elapsed > elapsed);
+
+  const againstWall = { position: { x: -2, z: -7.5, turn: 0 } };
+  const preview = tour.previewBuilders('table', againstWall, spawn).get(guest);
+  assert.equal(againstWall.issue, undefined);
+  assert.equal(preview.face, -1);
+  assert.ok(preview.z > -7);
+  const saved = tour.saveBuilds();
+  const moved = createTour(() => 0.42, sim, null, { table: { id: 'table', x: -4, z: 3, turn: 1 } });
+  moved.resumeBuilds(saved);
+  const builder = moved.people[4];
+  assert.equal(builder.build.elapsed, guest.build.elapsed);
+  assert.equal(builder.build.object, borrowed);
+  assert.ok(Math.abs(builder.x + 4) < 1);
+  assert.ok(Math.abs(builder.z - 3) < 1);
+  assert.equal(Math.abs(builder.yaw), Math.PI / 2);
+
+  const stages = new Set();
+  for (let frame = 0; frame < 120 / dt && !guest.outside; frame++) {
     tour.step(dt, spawn, room);
+    if (guest.build) stages.add(guest.build.stage);
     const hands = new Map();
     tour.carry(hands);
-    sim.slideDoor(dt, spawn, tour.people);
+    sim.slideDoor(dt, spawn, visitors);
     sim.step(dt, hands);
-    const pos = sim.pose(box);
-    if (!guest.parcel && pos.x > 11 && pos.y > 0.55) tossed = true;
   }
-  assert.ok(tossed);
-  assert.ok(!reactions.includes(guest));
-  assert.ok(!sim.borrowed(box.key));
+  assert.deepEqual([...stages], ['work', 'bin', 'toss', 'leave']);
+  assert.ok(guest.outside);
+  assert.equal(guest.build, null);
 });

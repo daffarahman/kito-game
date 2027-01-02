@@ -14,7 +14,7 @@ export const furniture = [
   ['stool', 'Workbench chair', 35, chairs, 'Compact wood frame', '06'],
   ['bag', 'Sleeping bag', 40, ['bag1','bag2','bag3','bag4'], 'A resting spot for you and your guests'],
   ['shelf', 'Storage cabinet', 60, itemSlots.shelf, 'Shelves for boxed kits'],
-  ['table', 'Exchange table', 65, itemSlots.table, 'Visitors carry shop stock here'],
+  ['table', 'Customer build table', 65, itemSlots.table, 'Customers bring their own kits and tools'],
   ['chair', 'Classic armchair', 80, chairs, 'Fabric and wood', '02'],
   ['deep', 'Deep lounge chair', 90, chairs, 'Wide padded arms', '07'],
   ['leather', 'Leather armchair', 100, chairs, 'Wraparound back', '03'],
